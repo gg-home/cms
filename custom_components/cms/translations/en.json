@@ -40,7 +40,7 @@
       },
       "room_details": {
         "title": "Configure {area}",
-        "description": "Choose the thermostat and optional temperature sources from anywhere in Home Assistant. With neither air nor floor selected, CMS uses the thermostat current temperature. With explicit sources, CMS does not fall back if they fail. Entity key cannot be changed later. The target thermostat is the room climate entity whose desired temperature CMS reads to calculate demand; it is not the separate heat pump thermostat. CMS never writes to a room thermostat.",
+        "description": "Choose the thermostat and optional temperature sources from anywhere in Home Assistant. With neither air nor floor selected, CMS uses the thermostat current temperature. With explicit sources, CMS does not fall back if they fail. Entity key cannot be changed later. The target thermostat is the room climate entity whose desired temperature CMS reads to calculate demand; it is not the separate heat pump thermostat. CMS never writes to a room thermostat.\n\n**How room heating demand is calculated**\n\n1. CMS reads the desired temperature from the selected room thermostat.\n2. CMS calculates the effective room temperature from the available air and floor surface sensors. Each reading is corrected by its offset, multiplied by its weight, then the sum is divided by the sum of the contributing weights. A higher weight gives that sensor more influence.\n3. Temperature error = desired room temperature − effective room temperature.\n4. Heating demand = temperature error ÷ full demand error × 100%, limited to 0–100%. The effective temperature and error are rounded to 2 decimal places, and demand to 1 decimal place.\n\n**Example:** With air at 20°C and floor at 22°C, default weights (1.0 air, 1.1 floor) and zero offsets, the effective temperature is 21.05°C. If the desired temperature is 21.8°C, the error is 0.75°C. With the default full demand error of 1.5°C, the room requests 50% heating. At or above the desired temperature, demand is 0%; at or beyond the full demand error below it, demand is 100%.\n\n**Tune each room independently:** After saving, open its CMS room device under Devices & services. The Configuration number entities let you adjust Full Demand Error, Convector Air Weight/Offset and Floor Surface Weight/Offset (where those sources are configured). A smaller full demand error makes demand rise faster; a larger one makes it rise more gradually. An offset adds to or subtracts from the sensor reading; a weight of zero excludes that sensor. The defaults are 1.5°C full demand error, air weight 1.0, floor weight 1.1 and offsets 0°C.\n\nUnavailable or zero-weight configured sources are excluded. If none contribute, room demand is unavailable; CMS uses the room thermostat's current temperature only when neither air nor floor is configured. A missing desired temperature also makes demand unavailable. Water temperatures are diagnostic only. Room demand is calculated independently of room HVAC mode and of the selected global demand model.",
         "data": {
           "name": "CMS room name",
           "key": "Stable room key (without cms_)",
@@ -51,7 +51,11 @@
           "floor_mean_water": "Floor mean water temperature (diagnostic, optional)"
         },
         "data_description": {
-          "climate": "Select the existing room climate entity that provides the desired room temperature (temperature attribute). Do not choose the heat pump thermostat here."
+          "climate": "Select the existing room climate entity that provides the desired room temperature (temperature attribute). Do not choose the heat pump thermostat here.",
+          "air": "Optional air temperature input to the effective room temperature. Adjust its weight (default 1.0) and offset (default 0°C) on the CMS room device.",
+          "floor": "Optional floor surface temperature input to the effective room temperature. Adjust its weight (default 1.1) and offset (default 0°C) on the CMS room device.",
+          "convector_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand.",
+          "floor_mean_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand."
         }
       },
       "remove_room": {

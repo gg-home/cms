@@ -71,3 +71,18 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                          {**original, "hub": {"model": "hybrid"}})
         self.assertEqual(save(flow, rooms=[])["data"], {**original, "rooms": []})
         self.assertEqual(original, {"rooms": [{"key": "bed"}], "hub": {"model": "max"}, "legacy": 42})
+
+    def test_room_demand_explanation_and_sensor_help(self):
+        step = self.steps["room_details"]
+        for phrase in (
+            "How room heating demand is calculated",
+            "Temperature error = desired room temperature",
+            "Heating demand = temperature error",
+            "21.05°C", "0.75°C", "50% heating",
+            "full demand error", "Configuration number entities",
+            "weight of zero", "Water temperatures are diagnostic only",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, step["description"])
+        for field in ("climate", "air", "floor", "convector_water", "floor_mean_water"):
+            self.assertTrue(step["data_description"][field].strip())

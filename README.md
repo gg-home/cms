@@ -61,6 +61,34 @@ Configure → Add room / Edit room / Remove room. Existing rooms created using a
 
 Hub settings live under `options.hub`, separate from `options.rooms`. All options-flow writes merge existing options; model changes preserve policy, policy changes preserve rooms, and room management preserves hub settings. The old parameter store is unchanged. Options changes reload only CMS, briefly making entities unavailable. Room tuning numbers still update without reload.
 
+## How each room calculates heating demand
+
+CMS computes each room independently before applying the selected global demand model. All temperatures used in the calculation are in Celsius.
+
+1. **Effective room temperature:** sum of `(sensor temperature + offset) × weight` for contributing air and floor surface sensors, divided by the sum of their weights. The result is rounded to two decimal places.
+2. **Temperature error:** desired room temperature (the room climate's `temperature` attribute) minus effective room temperature, rounded to two decimal places.
+3. **Heating demand:** `100 × temperature error / full demand error`, clamped to 0–100% and rounded to one decimal place.
+
+With neither air nor floor configured, the effective temperature comes from the room climate's `current_temperature`. With configured sources, only available readings with positive weights contribute; if none contribute, CMS does not fall back to the thermostat. A missing target or effective temperature makes room demand unavailable. Water sensors are diagnostic only.
+
+After adding a room, open its CMS room device in Settings → Devices & services → CMS. Its Configuration number entities allow independent tuning (sensor-specific controls exist only for configured sources):
+
+| Parameter | Default | Effect |
+|---|---:|---|
+| Full Demand Error | 1.5°C | Temperature deficit that produces 100% demand; smaller values increase demand faster. |
+| Convector Air Weight | 1.0 | Relative influence of the air reading; zero excludes it. |
+| Convector Air Offset | 0°C | Correction added to the air reading. |
+| Floor Surface Weight | 1.1 | Relative influence of the floor reading; zero excludes it. |
+| Floor Surface Offset | 0°C | Correction added to the floor reading. |
+
+**Worked example:** Air 20°C, floor 22°C, default weights and zero offsets:
+
+- Effective temperature = (20 × 1.0 + 22 × 1.1) / (1.0 + 1.1) = 21.05°C (rounded).
+- Desired temperature = 21.8°C; temperature error = 0.75°C.
+- Full demand error = 1.5°C; heating demand = 0.75 / 1.5 × 100 = **50%**.
+
+A room at or above its target produces 0% demand; a deficit of 1.5°C or more produces 100% with the default full demand error. Changing the global Maximum/Average/Hybrid model does not change any room's demand. Room HVAC mode does not gate this calculation, and CMS never writes to room thermostats.
+
 ## Code structure
 
 - `model.py`: unchanged room math and legacy aggregation helper.
