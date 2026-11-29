@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMS Room Demand Simulator</title>
+<style>
+:root{color-scheme:light dark;--accent:#e58b39;--muted:light-dark(#596579,#aeb9c7);--line:light-dark(#d4dce4,#404b5c);--panel:light-dark(#fff,#202833);--bg:light-dark(#f3f6fa,#141a22)}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:CanvasText}main{max-width:960px;margin:auto;padding:24px}h1{font-size:1.65rem;margin:0}h2{font-size:1.1rem;margin:0 0 12px}p{margin:8px 0}.muted,small{color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:18px}.wide{grid-column:1/-1}.control{margin:12px 0}.control label{display:flex;justify-content:space-between;gap:12px;font-weight:600}input[type=range]{width:100%;accent-color:var(--accent)}input[type=checkbox]{accent-color:var(--accent)}input:disabled{opacity:.45}fieldset{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;min-width:0}legend{font-weight:700}.check{display:block;margin:6px 0}.result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{font-size:1.55rem;font-weight:700;font-variant-numeric:tabular-nums}.demand{font-size:2.8rem;font-weight:750;font-variant-numeric:tabular-nums}progress{width:100%;height:16px;accent-color:var(--accent)}svg{width:100%;height:auto;display:block;margin-top:12px;color:var(--muted)}button{font:inherit;border:1px solid var(--line);padding:9px 14px;border-radius:8px;background:var(--panel);color:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}output{font-variant-numeric:tabular-nums}#explain{overflow-wrap:anywhere}footer{margin-top:16px;font-size:.85rem;color:var(--muted)}@media(max-width:650px){main{padding:14px}.layout{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<main>
+<h1>CMS Room Demand Simulator</h1>
+<p class="muted">Experiment with the room heating-demand calculation. This offline sandbox neither reads nor writes Home Assistant entities and never controls heating.</p>
+<div class="layout">
+<section class="panel">
+<h2>Room inputs</h2>
+<form id="inputs">
+<label class="check"><input type="checkbox" id="targetAvailable" checked> Desired temperature available</label>
+<div id="targetControl"></div>
+<fieldset><legend>Air temperature</legend>
+<label class="check"><input type="checkbox" id="airConfigured" checked> Sensor configured</label>
+<label class="check"><input type="checkbox" id="airAvailable" checked> Reading available</label>
+<div id="airControls"></div></fieldset>
+<fieldset><legend>Floor surface temperature</legend>
+<label class="check"><input type="checkbox" id="floorConfigured" checked> Sensor configured</label>
+<label class="check"><input type="checkbox" id="floorAvailable" checked> Reading available</label>
+<div id="floorControls"></div></fieldset>
+<div id="fallbackControls">
+<label class="check"><input type="checkbox" id="fallbackAvailable" checked> Thermostat current temperature available</label>
+<div id="fallbackControl"></div>
+<small>Used only when neither air nor floor sensor is configured.</small>
+</div>
+<div id="fullControl"></div>
+<small>Smaller full demand error means demand rises more quickly.</small>
+<p><button type="reset">Reset to documented example</button></p>
+</form>
+</section>
+<section class="panel">
+<h2>Calculation results</h2>
+<div aria-live="polite">
+<div class="result-grid">
+<div><small>Effective room temperature</small><div class="metric" id="effective">—</div></div>
+<div><small>Temperature error</small><div class="metric" id="error">—</div></div>
+</div>
+<p class="muted">Heating demand</p><div class="demand" id="demand">—</div>
+<progress id="bar" max="100" value="0" aria-label="Heating demand"></progress>
+<p id="status" class="muted"></p>
+</div>
+<svg viewBox="0 0 340 190" role="img" aria-label="Demand versus temperature error, from zero to full demand">
+<g fill="currentColor" font-size="11" text-anchor="end">
+<text x="35" y="24">100%</text><text x="35" y="94">50%</text><text x="35" y="164">0%</text>
+</g>
+<g stroke="currentColor" opacity=".2"><path d="M42 20H324M42 90H324M42 160H324"/></g>
+<path id="curve" fill="none" stroke="#e58b39" stroke-width="3" stroke-linejoin="round"/>
+<circle id="point" r="5" fill="#e58b39" stroke="currentColor" stroke-width="1.5"/>
+<g id="ticks" font-size="11" fill="currentColor" text-anchor="middle"></g>
+<text x="183" y="188" font-size="11" fill="currentColor" text-anchor="middle">Temperature error (°C)</text>
+</svg>
+<h2>How the result is calculated</h2>
+<div id="explain"></div>
+<p><small>Weights are relative, offsets are added to readings, and only available sources with positive weights contribute. Water sensors and the selected global demand model do not affect individual room demand.</small></p>
+</section>
+</div>
+<footer>CMS • Local simulation only • All temperatures are in Celsius. The calculator mirrors the room model, not heat pump setpoints or physical energy consumption.</footer>
+</main>
+<script id="calculator-model">
+"use strict";
+// Match Python round for the displayed precisions, including exact half-even ties.
+function pythonRound(value, digits) {
+  const magnitude = Math.abs(value);
+  const factor = 10 ** digits;
+  const exactHalf = magnitude * 2 ** (digits + 1);
+  if (Number.isSafeInteger(exactHalf) && exactHalf % 2 === 1) {
+    const lower = Math.floor(magnitude * factor);
+    return Math.sign(value) * ((lower % 2 === 0 ? lower : lower + 1) / factor);
+  }
+  return Number(value.toFixed(digits));
+}
+function calculateRoom({air, floor, target, fallback, full}) {
+  let weighted = 0, total = 0, count = 0;
+  const sources = [air, floor].filter(source => source.configured);
+  for (const source of sources) {
+    if (source.value !== null && source.weight > 0) {
+      weighted += (source.value + source.offset) * source.weight;
+      total += source.weight;
+      count += 1;
+    }
+  }
+  if (sources.length === 0 && fallback !== null) {
+    weighted = fallback;
+    total = 1;
+    count = 1;
+  }
+  const room = total > 0 ? pythonRound(weighted / total, 2) : null;
+  const error = room !== null && target !== null ? pythonRound(target - room, 2) : null;
+  const demand = error !== null ? pythonRound(Math.max(0, Math.min(100, error / full * 100)), 1) : null;
+  return {room_temperature: room, temperature_error: error, heating_demand: demand,
+    available_sensor_count: count, total_weight: pythonRound(total, 2), target_temperature: target};
+}
+</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const controls = [
+  ["targetControl","target","Desired temperature",10,35,.1,21.8,"°C"],
+  ["airControls","air","Air reading",0,40,.1,20,"°C"],
+  ["airControls","airWeight","Air weight",0,5,.1,1,""],
+  ["airControls","airOffset","Air offset",-3,3,.1,0,"°C"],
+  ["floorControls","floor","Floor reading",0,45,.1,22,"°C"],
+  ["floorControls","floorWeight","Floor weight",0,5,.1,1.1,""],
+  ["floorControls","floorOffset","Floor offset",-3,3,.1,0,"°C"],
+  ["fallbackControl","fallback","Thermostat current temperature",0,40,.1,21,"°C"],
+  ["fullControl","full","Full demand error",.5,3,.1,1.5,"°C"]
+];
+for (const [parent,id,label,min,max,step,value,unit] of controls) {
+  const div = document.createElement("div");
+  div.className = "control";
+  const title = document.createElement("label");
+  title.htmlFor = id;
+  title.append(label);
+  const output = document.createElement("output");
+  output.id = id + "Value";
+  output.htmlFor = id;
+  title.append(output);
+  const input = document.createElement("input");
+  Object.assign(input,{id,type:"range",min,max,step,defaultValue:String(value),value:String(value)});
+  div.append(title,input);
+  byId(parent).append(div);
+}
+const checked = id => byId(id).checked;
+const number = id => Number(byId(id).value);
+const source = id => ({configured:checked(id+"Configured"),
+  value:checked(id+"Available")?number(id):null,weight:number(id+"Weight"),offset:number(id+"Offset")});
+const formatted = (value,digits,unit) => value===null?"Unavailable":value.toFixed(digits)+unit;
+function update() {
+  for (const [,id,,,,,,unit] of controls) byId(id+"Value").textContent = number(id).toFixed(1)+unit;
+  const air=source("air"), floor=source("floor");
+  for (const id of ["air","floor"]) {
+    byId(id+"Available").disabled=!checked(id+"Configured");
+    byId(id).disabled=!checked(id+"Configured")||!checked(id+"Available");
+    for (const suffix of ["Weight","Offset"]) byId(id+suffix).disabled=!checked(id+"Configured");
+  }
+  byId("target").disabled=!checked("targetAvailable");
+  const usesFallback=!air.configured&&!floor.configured;
+  byId("fallbackAvailable").disabled=!usesFallback;
+  byId("fallback").disabled=!usesFallback||!checked("fallbackAvailable");
+  const target=checked("targetAvailable")?number("target"):null;
+  const fallback=checked("fallbackAvailable")?number("fallback"):null;
+  const full=number("full");
+  const result=calculateRoom({air,floor,target,fallback,full});
+  const {room_temperature:room,temperature_error:error,heating_demand:demand}=result;
+  byId("effective").textContent=formatted(room,2,"°C");
+  byId("error").textContent=formatted(error,2,"°C");
+  byId("demand").textContent=formatted(demand,1,"%");
+  byId("bar").value=demand??0;
+  byId("bar").hidden=demand===null;
+  byId("status").textContent=room===null?"No contributing temperature reading.":target===null?"Desired temperature unavailable.":demand===0?"No heating demand.":demand===100?"Full heating demand.":"Partial heating demand.";
+  const parts=[["Air",air],["Floor",floor]].filter(([,s])=>s.configured&&s.value!==null&&s.weight>0);
+  const details=[];
+  if (usesFallback) details.push("Effective temperature: room thermostat current temperature (no explicit sources configured).");
+  else if (parts.length) details.push("Effective temperature: ("+parts.map(([,s])=>"("+s.value.toFixed(1)+" + "+s.offset.toFixed(1)+") × "+s.weight.toFixed(1)).join(" + ")+") ÷ "+result.total_weight.toFixed(1)+" = "+formatted(room,2,"°C"));
+  else details.push("Effective temperature unavailable: no configured sensor contributes.");
+  if(error!==null) details.push("Temperature error: "+target.toFixed(1)+" − "+room.toFixed(2)+" = "+error.toFixed(2)+"°C","Heating demand: "+error.toFixed(2)+" ÷ "+full.toFixed(1)+" × 100, limited to 0–100% = "+demand.toFixed(1)+"%");
+  byId("explain").replaceChildren(...details.map(text=>{const p=document.createElement("p");p.textContent=text;return p;}));
+  const min=Math.min(-1,error??0), max=Math.max(4,error??0), x=v=>42+(v-min)/(max-min)*282, y=v=>160-v*1.4;
+  byId("curve").setAttribute("d","M"+x(min)+" 160 L"+x(0)+" 160 L"+x(full)+" 20 L"+x(max)+" 20");
+  const point=byId("point");
+  point.style.display=demand===null?"none":"";
+  if(demand!==null){point.setAttribute("cx",x(error));point.setAttribute("cy",y(demand));}
+  const ticks=byId("ticks");
+  ticks.replaceChildren(...[min,0,full,max].map(v=>{const el=document.createElementNS("http://www.w3.org/2000/svg","text");el.setAttribute("x",x(v));el.setAttribute("y","174");el.textContent=String(Number(v.toFixed(2)));return el;}));
+}
+byId("inputs").addEventListener("input",update);
+byId("inputs").addEventListener("reset",()=>setTimeout(update,0));
+update();
+</script>
+</body>
+</html>
