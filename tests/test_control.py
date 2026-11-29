@@ -25,6 +25,16 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(const.hub_uid('heating_demand'), 'cms_heating_demand')
         self.assertEqual(const.uid({'key':'bed'}, 'heating_demand'), 'cms_bed_heating_demand')
 
+    def test_sync_interval_defaults_and_validation(self):
+        self.assertEqual(c.settings_from({'hub': {'enabled': True}})['sync_interval_minutes'], 1)
+        self.assertEqual(c.settings_from({'hub': {'sync_interval_minutes': 10}})['sync_interval_minutes'], 10)
+        for value in (1, 10, 10.0, 60):
+            with self.subTest(value=value):
+                self.assertIsNone(c.validate(self.settings | {'sync_interval_minutes': value}))
+        for value in (0, 61, 1.5, None, True, 'bad', float('nan'), float('inf')):
+            with self.subTest(value=value):
+                self.assertEqual(c.validate(self.settings | {'sync_interval_minutes': value}), 'invalid_sync_interval')
+
     def test_models_all_available(self):
         values, valid = m.calculate_models({'a':100,'b':20,'c':0,'d':None},self.settings)
         self.assertEqual(valid,{'a':100,'b':20,'c':0})

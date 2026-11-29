@@ -51,9 +51,10 @@ class Runtime:
     @callback
     def start_control(self):
         # No service calls before entity platforms are ready. Re-evaluate once
-        # per minute, including after transient errors or unacknowledged writes.
+        # per configured interval, including after transient errors or unacknowledged writes.
         if self.hub["enabled"] and not validate(self.hub):
-            self.control_unsubscribe = async_track_time_interval(self.hass, self._control_tick, timedelta(seconds=60))
+            interval = timedelta(minutes=float(self.hub['sync_interval_minutes']))
+            self.control_unsubscribe = async_track_time_interval(self.hass, self._control_tick, interval)
             self._control_tick(None)
 
     @callback
