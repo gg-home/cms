@@ -1,0 +1,53 @@
+"""Regression checks for the configuration menu and English UI text."""
+import ast
+import json
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "cms"
+
+
+class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.strings = json.loads((ROOT / "strings.json").read_text(encoding="utf-8"))
+        self.steps = self.strings["options"]["step"]
+
+    async def test_menu_uses_explicit_labels_and_preserves_step_ids(self):
+        # Exercise the menu method in isolation, without requiring HA Core.
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "CMSOptionsFlow")
+        method = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                      and n.name == "async_step_init")
+        namespace = {}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), "<menu>", "exec"), namespace)
+        for rooms in ([], [{"key": "room"}]):
+            flow = SimpleNamespace(rooms=rooms, async_show_menu=lambda **kw: kw)
+            result = await namespace["async_step_init"](flow)
+            expected = ["demand_model", "heat_pump_control", "add_room"]
+            if rooms:
+                expected.extend(["edit_room", "remove_room"])
+            self.assertEqual(result["step_id"], "init")
+            self.assertEqual(list(result["menu_options"]), expected)
+            self.assertEqual(result["menu_options"],
+                             {k: self.steps["init"]["menu_options"][k] for k in expected})
+            self.assertTrue(all(result["menu_options"].values()))
+
+    def test_english_translation_matches_source(self):
+        english = json.loads((ROOT / "translations" / "en.json").read_text(encoding="utf-8"))
+        self.assertEqual(english, self.strings)
+
+    def test_all_hub_fields_have_labels_and_help(self):
+        for name, fields in {
+            "demand_model": {"model", "hybrid_max_weight"},
+            "heat_pump_control": {"thermostat", "enabled", "stop_at", "boost_1_at",
+                                  "boost_2_at", "use_third_step", "boost_3_at"},
+        }.items():
+            with self.subTest(step=name):
+                step = self.steps[name]
+                self.assertTrue(step["title"].strip())
+                self.assertTrue(step["description"].strip())
+                for key in fields:
+                    self.assertTrue(step["data"][key].strip())
+                    self.assertTrue(step["data_description"][key].strip())

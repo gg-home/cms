@@ -17,12 +17,13 @@
       "init": {
         "title": "Configure CMS hub",
         "menu_options": {
+          "demand_model": "Heating demand model",
+          "heat_pump_control": "Heat pump control",
           "add_room": "Add room",
           "edit_room": "Edit room",
-          "remove_room": "Remove room",
-          "demand_model": "Demand aggregation model",
-          "heat_pump_control": "Heat pump thermostat control"
-        }
+          "remove_room": "Remove room"
+        },
+        "description": "Choose what to configure. The heating demand model combines room demands into one percentage. Heat pump control translates that percentage into a thermostat setpoint. Room settings define the individual demands."
       },
       "add_room": {
         "title": "Choose a room",
@@ -62,32 +63,37 @@
         }
       },
       "demand_model": {
-        "title": "Demand aggregation model",
-        "description": "All models are calculated continuously. Select which model feeds global heating demand and the separate thermostat control policy. Changing models never changes the control thresholds. Unavailable rooms are excluded; rooms with zero demand count.",
+        "title": "Heating demand model",
+        "description": "Each configured room produces a heating demand from 0% (no heat needed) to 100% (full demand). Choose how CMS combines these into one global heating demand.\n\n- **Maximum:** uses the highest room demand. Prioritizes the room needing the most heat.\n- **Average:** uses the mean of all valid room demands, including rooms at 0%. Represents the overall need across rooms.\n- **Hybrid:** blends the maximum and average. Balances the room needing the most heat with the rest of the home.\n\nFor room demands of 80%, 40% and 0%, Maximum = 80%, Average = 40%, and Hybrid at 70% maximum influence = 68%.\n\nCMS calculates all models continuously. The selected model supplies `sensor.cms_heating_demand` and the heat pump control policy; switching models does not change your thermostat thresholds. Rooms with unavailable demand are excluded.",
         "data": {
-          "model": "Active demand model",
-          "hybrid_max_weight": "Hybrid maximum weight (%)"
+          "model": "Active heating demand model",
+          "hybrid_max_weight": "Maximum influence in hybrid model"
         },
         "data_description": {
-          "hybrid_max_weight": "0% = pure average; 100% = pure maximum. Affects only the hybrid model."
+          "model": "Choose which calculated demand drives the heat pump control policy. All model results remain available as separate CMS hub sensors.",
+          "hybrid_max_weight": "Only affects Hybrid. At 70%, the result is 70% of the highest room demand plus 30% of the average room demand. 0% uses only the average; 100% uses only the maximum."
         }
       },
       "heat_pump_control": {
-        "title": "Heat pump thermostat control",
-        "description": "Select the separate heat pump climate entity, not a room thermostat. CMS reads its current temperature and adds an offset from the active demand model. Demand at or below the stop threshold requests -1°C; above stop and below boost 1 maintains equal temperature. The three boost thresholds request +0.5, +1.0 and +1.5°C. Disable the third step for two boosts. All thresholds must be strictly increasing (except unused boost 3). Configure while disabled to preview the recommended target, then disable competing setpoint automations before enabling. CMS writes setpoints only in heat mode, never changes mode, and checks every minute.",
+        "title": "Heat pump control",
+        "description": "CMS can automatically adjust a separate heat pump thermostat using the global heating demand. Select the heat pump's own climate entity, not a thermostat for one of the rooms being heated.\n\n**How it works:** CMS reads the heat pump thermostat's current temperature and adds or subtracts a temperature offset. For example, if it measures 24°C, the possible targets are 23°C (reduce heating), 24°C (maintain), 24.5°C, 25°C or 25.5°C (boost heating). If its current temperature changes, the target follows it; offsets never accumulate.\n\n**Set the demand thresholds below:** CMS requests less heating at or below the stop threshold, maintains an equal target above it and below Boost 1, and raises the target at each successive boost threshold. Set these percentages in increasing order. The third boost is optional.\n\n**Start with automatic control disabled.** Save your settings and inspect the CMS hub recommended thermostat target sensor. Before enabling control, disable other automations that write to the same thermostat. CMS checks every minute, writes setpoints only in Heat mode, and never switches HVAC mode. Automatic control requires Celsius and a compatible thermostat.",
         "data": {
-          "thermostat": "Separate heat pump thermostat (optional)",
-          "enabled": "Enable automatic thermostat control",
-          "stop_at": "Stop heating at or below (%) — -1°C",
-          "boost_1_at": "Boost 1 from (%) — +0.5°C",
-          "boost_2_at": "Boost 2 from (%) — +1.0°C",
-          "use_third_step": "Enable boost 3 (+1.5°C)",
-          "boost_3_at": "Boost 3 from (%) — +1.5°C"
+          "thermostat": "Heat pump thermostat",
+          "enabled": "Automatically adjust heat pump setpoint",
+          "stop_at": "Stop heat request at or below",
+          "boost_1_at": "Boost 1 starts at (+0.5°C)",
+          "boost_2_at": "Boost 2 starts at (+1.0°C)",
+          "use_third_step": "Use a third boost level (+1.5°C)",
+          "boost_3_at": "Boost 3 starts at (+1.5°C)"
         },
         "data_description": {
-          "stop_at": "Equal temperature applies immediately above this threshold until boost 1.",
-          "enabled": "When off, CMS shows recommendations without sending commands.",
-          "boost_3_at": "Ignored when boost 3 is disabled."
+          "thermostat": "Select the separate climate entity whose current temperature is the reference and whose target CMS will adjust. Leave empty if you only want to calculate room and global demand.",
+          "enabled": "Off: calculate the recommended target without sending commands. On: allow CMS to adjust the selected thermostat automatically.",
+          "stop_at": "At or below this demand, target = current temperature minus 1°C. Above this threshold and below Boost 1, target = current temperature. This reduces the heat request; it does not turn the heat pump off.",
+          "boost_1_at": "At or above this demand and below Boost 2, target = current temperature plus 0.5°C.",
+          "boost_2_at": "At or above this demand, target = current temperature plus 1.0°C, unless the enabled third boost threshold is reached.",
+          "use_third_step": "Enable to allow a maximum offset of +1.5°C. Disable to limit the boost to +1.0°C.",
+          "boost_3_at": "At or above this demand, target = current temperature plus 1.5°C. Ignored when the third boost level is disabled."
         }
       }
     },

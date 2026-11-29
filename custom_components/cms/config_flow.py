@@ -72,9 +72,15 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         return [dict(room) for room in self.config_entry.options.get("rooms", [])]
 
     async def async_step_init(self, user_input=None):
-        options = ["demand_model", "heat_pump_control", "add_room"]
+        # Explicit labels prevent blank menu items if frontend translations are stale.
+        # Home Assistant accepts a mapping of step IDs to display labels.
+        options = {
+            "demand_model": "Heating demand model",
+            "heat_pump_control": "Heat pump control",
+            "add_room": "Add room",
+        }
         if self.rooms:
-            options.extend(["edit_room", "remove_room"])
+            options.update({"edit_room": "Edit room", "remove_room": "Remove room"})
         return self.async_show_menu(step_id="init", menu_options=options)
 
     def _save_hub(self, hub):
