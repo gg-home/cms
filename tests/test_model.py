@@ -18,6 +18,12 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(result['available_sensor_count'], 2)
         self.assertEqual(result['total_weight'], 2.1)
 
+    def test_documented_room_demand_example(self):
+        result = m.calculate({"air": 20, "floor": 22}, 21.8, P)
+        self.assertEqual(result["room_temperature"], 21.05)
+        self.assertEqual(result["temperature_error"], 0.75)
+        self.assertEqual(result["heating_demand"], 50)
+
     def test_single_air_sensor(self):
         result = m.calculate({'air': 22.5}, 23.25, P)
         self.assertEqual(result['heating_demand'], 50)
