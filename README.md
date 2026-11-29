@@ -93,7 +93,9 @@ A room at or above its target produces 0% demand; a deficit of 1.5°C or more pr
 
 Open or download [the standalone HTML calculator](tools/room-demand-calculator.html) from the repository and open the saved file in your browser. No network, installation, Home Assistant login or live entity connection is required. It is a sandbox: changing any slider has no effect on CMS configuration or heating equipment.
 
-The calculator supports room target temperature, optional air and floor readings, weights, offsets, full demand error, unavailable sources and thermostat fallback. It shows the effective temperature, error, room demand and the demand curve. Reset restores the documented example.
+The calculator starts with the documented example room. Choose **Add room** to create another independent room, select its name to edit inputs, and rename it as desired. Each room supports target temperature, optional air and floor readings, weights, offsets, full demand error, unavailable sources and thermostat fallback. It shows effective temperature, error, room demand and the demand curve. Reset restores only the selected room's inputs; other rooms and global model settings remain unchanged.
+
+Use **Include** to temporarily exclude a room from aggregation without losing its inputs, or **Remove** to delete it from the simulation. Choose Maximum, Average or Hybrid in the overall demand panel and adjust the maximum influence in Hybrid (default 70%). All three model outputs and the selected global demand update immediately. Enabled rooms at 0% count in the average; unavailable or excluded rooms do not. No valid rooms means all outputs are unavailable. Simulated rooms and model settings are held in memory until the page is closed or refreshed; no live CMS settings are accessed.
 
 For optional local Home Assistant access:
 
@@ -101,7 +103,7 @@ For optional local Home Assistant access:
 2. Open `/local/cms/room-demand-calculator.html` on your Home Assistant instance. You can bookmark it or add a link from a dashboard Markdown card: `[CMS room demand simulator](/local/cms/room-demand-calculator.html)`.
 3. Replace the copied file when updating the simulator. Files under `www` are served without Home Assistant authentication; this calculator contains no personal data or credentials. Never add secrets to it.
 
-The calculator is deliberately separate from the integration runtime. The repository's Node.js parity test compares its results to the authoritative Python model.
+The calculator is deliberately separate from the integration runtime. The repository's Node.js parity tests compare the room calculation and all three global demand models to the authoritative Python implementations.
 
 ## Code structure
 
