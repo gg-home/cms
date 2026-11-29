@@ -1,0 +1,38 @@
+test_hybrid_extremes_and_model_independence (test_control.PolicyTests.test_hybrid_extremes_and_model_independence) ... ok
+test_models_all_available (test_control.PolicyTests.test_models_all_available) ... ok
+test_no_write_conditions (test_control.PolicyTests.test_no_write_conditions) ... ok
+test_reference_tracking (test_control.PolicyTests.test_reference_tracking) ... ok
+test_threshold_boundaries (test_control.PolicyTests.test_threshold_boundaries) ... ok
+test_upgrade_defaults (test_control.PolicyTests.test_upgrade_defaults) ... ok
+test_validation (test_control.PolicyTests.test_validation) ... ok
+test_aggregation (test_model.ModelTests.test_aggregation) ... ok
+test_all_sensors_unavailable (test_model.ModelTests.test_all_sensors_unavailable) ... ok
+test_entity_sets (test_model.ModelTests.test_entity_sets) ... ok
+test_fallback_only_when_no_source (test_model.ModelTests.test_fallback_only_when_no_source) ... ok
+test_invalid_numeric (test_model.ModelTests.test_invalid_numeric) ... ok
+test_max_demand (test_model.ModelTests.test_max_demand) ... ok
+test_no_target (test_model.ModelTests.test_no_target) ... ok
+test_offset (test_model.ModelTests.test_offset) ... ok
+test_one_sensor_unavailable (test_model.ModelTests.test_one_sensor_unavailable) ... ok
+test_parameter_bounds (test_model.ModelTests.test_parameter_bounds) ... ok
+test_single_air_sensor (test_model.ModelTests.test_single_air_sensor) ... ok
+test_temperature_conversion (test_model.ModelTests.test_temperature_conversion) ... ok
+test_weighted_air_and_floor (test_model.ModelTests.test_weighted_air_and_floor) ... ok
+test_zero_weight (test_model.ModelTests.test_zero_weight) ... ok
+test_control_service_and_failures (test_runtime.RuntimeTests.test_control_service_and_failures) ... ok
+test_feedback_guard (test_runtime.RuntimeTests.test_feedback_guard) ... ok
+test_model_switch_and_disabled_control (test_runtime.RuntimeTests.test_model_switch_and_disabled_control) ... ok
+test_periodic_controller_lifecycle_and_retry (test_runtime.RuntimeTests.test_periodic_controller_lifecycle_and_retry) ... ok
+test_sensor_failure_and_room_removal (test_runtime.RuntimeTests.test_sensor_failure_and_room_removal) ... ok
+test_updates_persistence_and_unsubscribe (test_runtime.RuntimeTests.test_updates_persistence_and_unsubscribe) ... ok
+test_upgrade_preserves_existing_room_parameters (test_runtime.RuntimeTests.test_upgrade_preserves_existing_room_parameters) ... ok
+test_upgrade_retains_previously_imported_room_and_hub (test_runtime.RuntimeTests.test_upgrade_retains_previously_imported_room_and_hub) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 0.021s
+
+OK
+
+Python syntax and JSON validation passed; translations match.
+No real Home Assistant Core available. Config flow and live heat pump calls not verified.
+Archive source scanned for known house-specific identifiers; none found.

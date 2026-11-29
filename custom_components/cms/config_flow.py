@@ -1,0 +1,217 @@
+"""UI-only setup and room management."""
+import re
+import voluptuous as vol
+from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import selector as sel
+from homeassistant.util import slugify
+
+from .const import DOMAIN, HUB_KEYS, hub_uid, uid
+from .model import sensor_keys, parameter_keys
+from .control import settings_from, validate
+from .demand_models import MODELS
+
+KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
+SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
+
+
+def conflicts(hass, rooms, entry_id=None):
+    registry = er.async_get(hass)
+    expected = [("sensor", hub_uid(key)) for key in HUB_KEYS]
+    for room in rooms:
+        expected.extend(("sensor", uid(room, key)) for key in sensor_keys(room))
+        expected.extend(("number", uid(room, key)) for key in parameter_keys(room))
+    for domain, unique_id in expected:
+        entity_id = f"{domain}.{unique_id}"
+        item = registry.async_get(entity_id)
+        if item and not (item.platform == DOMAIN and item.config_entry_id == entry_id and item.unique_id == unique_id):
+            return entity_id
+        if item is None and hass.states.get(entity_id) is not None:
+            return entity_id
+    return None
+
+
+def source_error(hass, entity_id):
+    if not entity_id.startswith("sensor."):
+        return "invalid_sensor"
+    registry = er.async_get(hass)
+    item = registry.async_get(entity_id)
+    if entity_id.startswith("sensor.cms_") or (item and item.platform == DOMAIN):
+        return "recursive_sensor"
+    state = hass.states.get(entity_id)
+    if state is None and item is None:
+        return "invalid_sensor"
+    if state and state.state not in ("unknown", "unavailable") and state.attributes.get("unit_of_measurement") not in ("°C", "°F", "K"):
+        return "invalid_sensor"
+    return None
+
+
+class CMSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    async def async_step_user(self, user_input=None):
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+        conflict = conflicts(self.hass, [])
+        if conflict:
+            return self.async_abort(reason="entity_conflict", description_placeholders={"entity_id": conflict})
+        if user_input is not None:
+            return self.async_create_entry(title="CMS", data={})
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return CMSOptionsFlow()
+
+
+class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
+    @property
+    def rooms(self):
+        return [dict(room) for room in self.config_entry.options.get("rooms", [])]
+
+    async def async_step_init(self, user_input=None):
+        options = ["demand_model", "heat_pump_control", "add_room"]
+        if self.rooms:
+            options.extend(["edit_room", "remove_room"])
+        return self.async_show_menu(step_id="init", menu_options=options)
+
+    def _save_hub(self, hub):
+        return self.async_create_entry(title="", data={**self.config_entry.options, "hub": hub})
+
+    async def async_step_demand_model(self, user_input=None):
+        hub = settings_from(self.config_entry.options)
+        errors = {}
+        if user_input is not None:
+            candidate = hub | user_input
+            if error := validate(candidate):
+                errors["base"] = error
+            else:
+                return self._save_hub(candidate)
+        percent = sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=100, step=0.1, unit_of_measurement="%", mode=sel.NumberSelectorMode.BOX))
+        schema = vol.Schema({
+            vol.Required("model"): sel.SelectSelector(sel.SelectSelectorConfig(options=[{"value": k, "label": v[0]} for k,v in MODELS.items()], mode=sel.SelectSelectorMode.DROPDOWN)),
+            vol.Required("hybrid_max_weight"): percent,
+        })
+        return self.async_show_form(step_id="demand_model", data_schema=self.add_suggested_values_to_schema(schema, hub if user_input is None else user_input), errors=errors)
+
+    async def async_step_heat_pump_control(self, user_input=None):
+        hub = settings_from(self.config_entry.options)
+        errors = {}
+        if user_input is not None:
+            candidate = hub | user_input | {"thermostat": user_input.get("thermostat") or None}
+            thermostat = candidate["thermostat"]
+            if thermostat and (not thermostat.startswith("climate.") or (not self.hass.states.get(thermostat) and not er.async_get(self.hass).async_get(thermostat))):
+                errors["thermostat"] = "invalid_climate"
+            elif thermostat and any(r["climate"] == thermostat for r in self.rooms):
+                errors["thermostat"] = "feedback_thermostat"
+            elif error := validate(candidate):
+                errors["base"] = error
+            else:
+                return self._save_hub(candidate)
+        percent = sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=100, step=0.1, unit_of_measurement="%", mode=sel.NumberSelectorMode.BOX))
+        schema = vol.Schema({
+            vol.Optional("thermostat"): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate")),
+            vol.Required("enabled"): sel.BooleanSelector(),
+            vol.Required("stop_at"): percent,
+            vol.Required("boost_1_at"): percent,
+            vol.Required("boost_2_at"): percent,
+            vol.Required("use_third_step"): sel.BooleanSelector(),
+            vol.Required("boost_3_at"): percent,
+        })
+        suggested = {k: v for k,v in (hub if user_input is None else user_input).items() if v is not None}
+        return self.async_show_form(step_id="heat_pump_control", data_schema=self.add_suggested_values_to_schema(schema, suggested), errors=errors)
+
+    async def async_step_add_room(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            area_id = user_input["area_id"]
+            area = ar.async_get(self.hass).async_get_area(area_id)
+            if area is None:
+                errors["area_id"] = "invalid_area"
+            elif any(r["area_id"] == area_id for r in self.rooms):
+                errors["area_id"] = "area_used"
+            else:
+                self._editing = None
+                name = area.name
+                key = slugify(name)
+                if area.floor_id:
+                    floor = slugify(area.floor_id)
+                    if floor and not key.startswith(floor + "_"):
+                        key = floor + "_" + key
+                self._room = {"area_id": area_id, "name": name, "key": key}
+                return await self.async_step_room_details()
+        return self.async_show_form(step_id="add_room", data_schema=vol.Schema({vol.Required("area_id"): sel.AreaSelector()}), errors=errors)
+
+    def _room_selector(self):
+        return sel.SelectSelector(sel.SelectSelectorConfig(options=[{"value": r["key"], "label": r["name"] + " (" + r["key"] + ")"} for r in self.rooms], mode=sel.SelectSelectorMode.DROPDOWN))
+
+    async def async_step_edit_room(self, user_input=None):
+        if user_input is not None:
+            room = next((r for r in self.rooms if r["key"] == user_input["room"]), None)
+            if room:
+                self._editing = room["key"]
+                self._room = room
+                return await self.async_step_room_details()
+        return self.async_show_form(step_id="edit_room", data_schema=vol.Schema({vol.Required("room"): self._room_selector()}))
+
+    async def async_step_room_details(self, user_input=None):
+        room = self._room
+        errors = {}
+        placeholders = {"area": room["name"], "conflict": ""}
+        if user_input is not None:
+            key = self._editing or user_input.get("key", "")
+            name = user_input["name"].strip()
+            new = {"key": key, "area_id": room["area_id"], "name": name, "climate": user_input["climate"], "initial": room.get("initial", {})}
+            new.update({k: user_input[k] for k in SOURCE_KEYS if user_input.get(k)})
+            others = [r for r in self.rooms if r["key"] != self._editing]
+            if not KEY_PATTERN.fullmatch(key) or len(key) > 60 or key.startswith("cms_"):
+                errors["key"] = "invalid_key"
+            elif any(r["key"] == key for r in others):
+                errors["key"] = "key_used"
+            if not name:
+                errors["name"] = "invalid_name"
+            climate = new["climate"]
+            if not climate.startswith("climate.") or (not self.hass.states.get(climate) and not er.async_get(self.hass).async_get(climate)):
+                errors["climate"] = "invalid_climate"
+            if climate == settings_from(self.config_entry.options)["thermostat"]:
+                errors["climate"] = "feedback_thermostat"
+            for field in SOURCE_KEYS:
+                if new.get(field) and (error := source_error(self.hass, new[field])):
+                    errors[field] = error
+            if new.get("air") and new.get("air") == new.get("floor"):
+                errors["floor"] = "duplicate_sensor"
+            if not errors:
+                candidate = [new if r["key"] == self._editing else r for r in self.rooms] if self._editing else others + [new]
+                if conflict := conflicts(self.hass, candidate, self.config_entry.entry_id):
+                    errors["base"] = "entity_conflict"
+                    placeholders["conflict"] = conflict
+                else:
+                    return self.async_create_entry(title="", data={**self.config_entry.options, "rooms": candidate})
+        schema = {vol.Required("name"): sel.TextSelector()}
+        if not self._editing:
+            schema[vol.Required("key")] = sel.TextSelector()
+        schema[vol.Required("climate")] = sel.EntitySelector(sel.EntitySelectorConfig(domain="climate"))
+        # Deliberately global: wired sensors may be registered in a different area.
+        # Include classless ESPHome/template sensors if they report a temperature unit.
+        registry = er.async_get(self.hass)
+        candidates = {state.entity_id for state in self.hass.states.async_all("sensor")
+                      if (state.attributes.get("unit_of_measurement") in ("°C", "°F", "K")
+                          or state.attributes.get("device_class") == "temperature")
+                      and not source_error(self.hass, state.entity_id)}
+        candidates.update(item.entity_id for item in registry.entities.values()
+                          if (item.device_class or item.original_device_class) == "temperature"
+                          and not source_error(self.hass, item.entity_id))
+        candidates.update(room[k] for k in SOURCE_KEYS if room.get(k))
+        selector_config = {"domain": "sensor"}
+        if candidates:
+            selector_config["include_entities"] = sorted(candidates)
+        for key in SOURCE_KEYS:
+            schema[vol.Optional(key)] = sel.EntitySelector(sel.EntitySelectorConfig(**selector_config))
+        return self.async_show_form(step_id="room_details", data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), user_input if user_input is not None else room), errors=errors, description_placeholders=placeholders)
+
+    async def async_step_remove_room(self, user_input=None):
+        if user_input is not None and user_input.get("confirm"):
+            return self.async_create_entry(title="", data={**self.config_entry.options, "rooms": [r for r in self.rooms if r["key"] != user_input["room"]]})
+        return self.async_show_form(step_id="remove_room", data_schema=vol.Schema({vol.Required("room"): self._room_selector(), vol.Required("confirm", default=False): sel.BooleanSelector()}), errors={"confirm": "confirm_remove"} if user_input is not None else {})

@@ -1,0 +1,205 @@
+"""Exercise runtime using isolated substitutes, not HA Core."""
+import importlib
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from copy import deepcopy
+
+class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        package = types.ModuleType('cms_test')
+        package.__path__ = [str(Path(__file__).resolve().parents[1] / 'custom_components/cms')]
+        modules = {'cms_test': package}
+        def module(name, **attrs):
+            obj = types.ModuleType(name)
+            obj.__dict__.update(attrs)
+            modules[name] = obj
+            return obj
+        self.data = {}
+        self.callbacks = []
+        self.unsubscribed = False
+        outer = self
+        class Store:
+            def __init__(self, hass, version, key): self.key = key
+            async def async_load(self): return deepcopy(outer.data.get(self.key))
+            async def async_save(self, data): outer.data[self.key] = deepcopy(data)
+        class Registry:
+            def async_get_entity_id(self, *args): return None
+        def track(hass, sources, callback):
+            outer.callbacks.append((sources, callback))
+            def stop(): outer.unsubscribed = True
+            return stop
+        module('homeassistant')
+        module('homeassistant.core', callback=lambda x: x)
+        module('homeassistant.helpers')
+        module('homeassistant.helpers.entity_registry', async_get=lambda hass: Registry())
+        module('homeassistant.helpers.event', async_track_state_change_event=track, async_track_time_interval=lambda *args: lambda: None)
+        module('homeassistant.helpers.storage', Store=Store)
+        module('homeassistant.exceptions', HomeAssistantError=ValueError)
+        self.patch = patch.dict(sys.modules, modules)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.runtime_class = importlib.import_module('cms_test.runtime').Runtime
+        ns = types.SimpleNamespace
+        self.states = {'sensor.air': ns(state='24.5',attributes={'unit_of_measurement':'°C'}),
+                       'sensor.floor': ns(state='23.75',attributes={'unit_of_measurement':'°C'}),
+                       'climate.bed': ns(state='heat', attributes={'temperature':24,'current_temperature':24})}
+        self.hass = ns(states=self.states, config=ns(units=ns(temperature_unit='°C')))
+        self.entry = ns(entry_id='test', options={'rooms':[{'key':'bed','name':'Bed','area_id':'bed','climate':'climate.bed','air':'sensor.air','floor':'sensor.floor'}]})
+    async def test_updates_persistence_and_unsubscribe(self):
+        runtime = self.runtime_class(self.hass, self.entry)
+        await runtime.async_start()
+        self.assertEqual(runtime.results['bed']['room_temperature'], 24.11)
+        self.assertEqual(runtime.global_value, 0)
+        self.assertEqual(self.callbacks[0][0], {'sensor.air','sensor.floor','climate.bed'})
+        updates=[]
+        unsubscribe=runtime.subscribe(lambda: updates.append(runtime.global_value))
+        self.states['climate.bed'].attributes['temperature']=25
+        self.callbacks[0][1](None)
+        self.assertEqual(runtime.global_value,59.3)
+        await runtime.async_set_parameter('bed','full_demand_error',2)
+        self.assertEqual(runtime.global_value,44.5)
+        self.assertEqual(len(updates),2)
+        unsubscribe()
+        runtime.stop()
+        self.assertTrue(self.unsubscribed)
+        new_runtime=self.runtime_class(self.hass,self.entry)
+        await new_runtime.async_start()
+        self.assertEqual(new_runtime.params['bed']['full_demand_error'],2)
+        self.assertEqual(new_runtime.global_value,44.5)
+        with self.assertRaises(ValueError): await new_runtime.async_set_parameter('bed','full_demand_error',0)
+        new_runtime.stop()
+    async def test_sensor_failure_and_room_removal(self):
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.states['sensor.air'].state='unavailable'
+        self.states['sensor.floor'].state='unknown'
+        self.callbacks[0][1](None)
+        self.assertIsNone(runtime.global_value)
+        self.assertEqual(runtime.room_demands,{})
+        runtime.stop()
+        self.entry.options={'rooms':[]}
+        empty=self.runtime_class(self.hass,self.entry)
+        await empty.async_start()
+        self.assertEqual(empty.params,{})
+        self.assertIsNone(empty.global_value)
+        self.assertEqual(self.data['cms.test.parameters'],{})
+    async def test_upgrade_preserves_existing_room_parameters(self):
+        self.data['cms.test.parameters']={'bed':{'full_demand_error':2.5,'convector_air_weight':2,'convector_air_offset':0.4,'floor_surface_weight':1.7,'floor_surface_offset':-0.2}}
+        before=deepcopy(self.data)
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.assertEqual(self.data,before)
+        self.assertEqual(runtime.params['bed'],before['cms.test.parameters']['bed'])
+        self.assertEqual(runtime.hub['model'],'max')
+        self.assertFalse(runtime.hub['enabled'])
+        self.assertEqual(runtime.global_value,runtime.model_values['max'])
+        runtime.stop()
+
+    async def test_upgrade_retains_previously_imported_room_and_hub(self):
+        self.entry.options['rooms'][0]['initial'] = {'full_demand_error': 2.2, 'floor_surface_weight': 1.8}
+        self.entry.options['hub'] = {'model': 'hybrid', 'hybrid_max_weight': 55, 'stop_at': 8, 'boost_1_at': 30, 'enabled': True, 'thermostat': 'climate.heat_pump'}
+        before = deepcopy(self.entry.options)
+        self.data['cms.test.parameters'] = {'bed': {'full_demand_error': 2.6}}
+        runtime = self.runtime_class(self.hass, self.entry)
+        await runtime.async_start()
+        self.assertEqual(self.entry.options, before)
+        self.assertEqual(runtime.rooms['bed'], before['rooms'][0])
+        self.assertEqual(runtime.params['bed']['full_demand_error'], 2.6)
+        self.assertEqual(runtime.params['bed']['floor_surface_weight'], 1.8)
+        for key, value in before['hub'].items():
+            self.assertEqual(runtime.hub[key], value)
+        runtime.stop()
+
+    async def test_control_service_and_failures(self):
+        ns=types.SimpleNamespace
+        self.entry.options['hub']={'thermostat':'climate.heat_pump','enabled':True}
+        self.states['climate.heat_pump']=ns(state='heat',attributes={'temperature':24,'current_temperature':24,'min_temp':10,'max_temp':30,'target_temp_step':0.5,'supported_features':1})
+        calls=[]
+        async def call(domain,service,data,blocking):
+            calls.append((domain,service,dict(data),blocking))
+            self.states['climate.heat_pump'].attributes['temperature']=data['temperature']
+        self.hass.services=ns(async_call=call)
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.assertIn('climate.heat_pump',self.callbacks[0][0])
+        await runtime.async_apply_control()
+        self.assertEqual(calls,[('climate','set_temperature',{'entity_id':'climate.heat_pump','temperature':23.0},True)])
+        self.assertEqual(runtime.control_status,'in_sync')
+        await runtime.async_apply_control()
+        self.assertEqual(len(calls),1)
+        self.states['climate.heat_pump'].attributes['current_temperature']=23.5
+        await runtime.async_apply_control()
+        self.assertEqual(calls[-1][2]['temperature'],22.5)
+        self.states['climate.bed'].attributes['temperature']=25
+        await runtime.async_apply_control()
+        self.assertEqual(calls[-1][2]['temperature'],24.5)
+        self.states['sensor.air'].state='unavailable'
+        self.states['sensor.floor'].state='unavailable'
+        await runtime.async_apply_control()
+        self.assertEqual(runtime.control_status,'demand_unavailable')
+        self.assertEqual(len(calls),3)
+        runtime.stop()
+
+    async def test_model_switch_and_disabled_control(self):
+        ns=types.SimpleNamespace
+        self.entry.options['rooms'].append({'key':'room_b','name':'Room B','area_id':'room_b','climate':'climate.room_b'})
+        self.states['climate.room_b']=ns(state='heat',attributes={'temperature':25,'current_temperature':23})
+        self.states['climate.heat_pump']=ns(state='heat',attributes={'temperature':24,'current_temperature':24,'min_temp':10,'max_temp':30,'target_temp_step':0.5,'supported_features':1})
+        self.entry.options['hub']={'thermostat':'climate.heat_pump','enabled':False,'model':'average','stop_at':10,'boost_1_at':20,'boost_2_at':60,'boost_3_at':90}
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.assertEqual(runtime.model_values,{'max':100,'average':50,'hybrid':85})
+        self.assertEqual(runtime.global_value,50)
+        self.assertEqual(runtime.control_target,24.5)
+        self.assertEqual(runtime.control_status,'disabled')
+        await runtime.async_apply_control() # no service registry in mock: any write would fail
+        self.assertIsNone(runtime.control_error)
+        runtime.stop()
+        self.entry.options['hub']['model']='hybrid'
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.assertEqual(runtime.global_value,85)
+        self.assertEqual(runtime.control_target,25)
+        self.assertEqual(runtime.hub['boost_2_at'],60)
+        runtime.stop()
+
+    async def test_feedback_guard(self):
+        self.entry.options['hub']={'thermostat':'climate.bed','enabled':True}
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        self.assertEqual(runtime.control_status,'invalid_configuration')
+        await runtime.async_apply_control()
+        self.assertIsNone(runtime.control_error)
+        runtime.stop()
+
+    async def test_periodic_controller_lifecycle_and_retry(self):
+        import asyncio
+        ns=types.SimpleNamespace
+        self.entry.options['hub']={'thermostat':'climate.heat_pump','enabled':True}
+        self.states['climate.heat_pump']=ns(state='heat',attributes={'temperature':24,'current_temperature':24,'min_temp':10,'max_temp':30,'target_temp_step':0.5,'supported_features':1})
+        self.hass.async_create_task=asyncio.create_task
+        calls=[]
+        async def call(domain,service,data,blocking):
+            calls.append(data['temperature'])
+            if len(calls)==1:
+                raise ValueError('temporary failure')
+            self.states['climate.heat_pump'].attributes['temperature']=data['temperature']
+        self.hass.services=ns(async_call=call)
+        runtime=self.runtime_class(self.hass,self.entry)
+        await runtime.async_start()
+        with self.assertLogs('cms_test.runtime',level='WARNING'):
+            runtime.start_control()
+            await runtime.control_task
+        self.assertEqual(runtime.control_error,'temporary failure')
+        self.assertEqual(runtime.control_status,'pending')
+        runtime._control_tick(None)
+        await runtime.control_task
+        self.assertEqual(calls,[23,23])
+        self.assertEqual(runtime.control_status,'in_sync')
+        self.assertIsNone(runtime.control_error)
+        await runtime.async_stop_control()
+        self.assertIsNone(runtime.control_unsubscribe)
+        runtime.stop()

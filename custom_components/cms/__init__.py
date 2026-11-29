@@ -1,0 +1,40 @@
+"""CMS config-entry lifecycle."""
+from homeassistant.helpers import entity_registry as er, device_registry as dr
+from homeassistant.helpers.storage import Store
+from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid
+from .model import sensor_keys, parameter_keys
+from .runtime import Runtime
+
+async def async_setup_entry(hass, entry):
+    runtime = Runtime(hass, entry)
+    await runtime.async_start()
+    entry.runtime_data = runtime
+    entry.async_on_unload(runtime.stop)
+    # Remove only obsolete entities owned by this entry; never touch entities owned by another integration.
+    expected = {hub_uid(key) for key in HUB_KEYS}
+    for room in runtime.rooms.values():
+        expected.update(uid(room, key) for key in sensor_keys(room) + parameter_keys(room))
+    registry = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if item.platform == DOMAIN and item.unique_id not in expected:
+            registry.async_remove(item.entity_id)
+    devices = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        if any(domain == DOMAIN and ident.startswith("room:") and ident[5:] not in runtime.rooms for domain, ident in device.identifiers):
+            devices.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    runtime.start_control()
+    return True
+
+async def async_unload_entry(hass, entry):
+    await entry.runtime_data.async_stop_control()
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        entry.runtime_data.start_control()
+        return False
+    # Wait for any in-flight parameter save before a subsequent reload.
+    async with entry.runtime_data.lock:
+        entry.runtime_data.stop()
+    return True
+
+async def async_remove_entry(hass, entry):
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.parameters").async_remove()

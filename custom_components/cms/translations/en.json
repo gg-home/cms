@@ -1,0 +1,113 @@
+{
+  "title": "CMS - Climate Management System",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up CMS",
+        "description": "The CMS Hub is a single local software controller for the whole house, not a physical device. It manages rooms, combines their heating demands and can optionally control a separate heat pump thermostat. No hardware, IP address or credentials are needed. Create one hub, then use Configure to add rooms and set the demand model and heat pump control policy."
+      }
+    },
+    "abort": {
+      "already_configured": "CMS is already configured. Use Configure to manage rooms.",
+      "entity_conflict": "Existing entity {entity_id} blocks CMS setup. Resolve the conflicting entity ID before retrying."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure CMS hub",
+        "menu_options": {
+          "add_room": "Add room",
+          "edit_room": "Edit room",
+          "remove_room": "Remove room",
+          "demand_model": "Demand aggregation model",
+          "heat_pump_control": "Heat pump thermostat control"
+        }
+      },
+      "add_room": {
+        "title": "Choose a room",
+        "description": "Choose an existing area. Sensor selection is not limited to that area.",
+        "data": {
+          "area_id": "Area"
+        }
+      },
+      "edit_room": {
+        "title": "Edit CMS room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "room_details": {
+        "title": "Configure {area}",
+        "description": "Choose the thermostat and optional temperature sources from anywhere in Home Assistant. With neither air nor floor selected, CMS uses the thermostat current temperature. With explicit sources, CMS does not fall back if they fail. Entity key cannot be changed later. The target thermostat is the room climate entity whose desired temperature CMS reads to calculate demand; it is not the separate heat pump thermostat. CMS never writes to a room thermostat.",
+        "data": {
+          "name": "CMS room name",
+          "key": "Stable room key (without cms_)",
+          "climate": "Target thermostat",
+          "air": "Air temperature sensor (optional)",
+          "floor": "Floor surface temperature sensor (optional)",
+          "convector_water": "Convector water temperature (diagnostic, optional)",
+          "floor_mean_water": "Floor mean water temperature (diagnostic, optional)"
+        },
+        "data_description": {
+          "climate": "Select the existing room climate entity that provides the desired room temperature (temperature attribute). Do not choose the heat pump thermostat here."
+        }
+      },
+      "remove_room": {
+        "title": "Remove CMS room",
+        "description": "This removes its CMS entities and saved tuning parameters, not the original sensors or thermostat.",
+        "data": {
+          "room": "Room",
+          "confirm": "Confirm removal"
+        }
+      },
+      "demand_model": {
+        "title": "Demand aggregation model",
+        "description": "All models are calculated continuously. Select which model feeds global heating demand and the separate thermostat control policy. Changing models never changes the control thresholds. Unavailable rooms are excluded; rooms with zero demand count.",
+        "data": {
+          "model": "Active demand model",
+          "hybrid_max_weight": "Hybrid maximum weight (%)"
+        },
+        "data_description": {
+          "hybrid_max_weight": "0% = pure average; 100% = pure maximum. Affects only the hybrid model."
+        }
+      },
+      "heat_pump_control": {
+        "title": "Heat pump thermostat control",
+        "description": "Select the separate heat pump climate entity, not a room thermostat. CMS reads its current temperature and adds an offset from the active demand model. Demand at or below the stop threshold requests -1°C; above stop and below boost 1 maintains equal temperature. The three boost thresholds request +0.5, +1.0 and +1.5°C. Disable the third step for two boosts. All thresholds must be strictly increasing (except unused boost 3). Configure while disabled to preview the recommended target, then disable competing setpoint automations before enabling. CMS writes setpoints only in heat mode, never changes mode, and checks every minute.",
+        "data": {
+          "thermostat": "Separate heat pump thermostat (optional)",
+          "enabled": "Enable automatic thermostat control",
+          "stop_at": "Stop heating at or below (%) — -1°C",
+          "boost_1_at": "Boost 1 from (%) — +0.5°C",
+          "boost_2_at": "Boost 2 from (%) — +1.0°C",
+          "use_third_step": "Enable boost 3 (+1.5°C)",
+          "boost_3_at": "Boost 3 from (%) — +1.5°C"
+        },
+        "data_description": {
+          "stop_at": "Equal temperature applies immediately above this threshold until boost 1.",
+          "enabled": "When off, CMS shows recommendations without sending commands.",
+          "boost_3_at": "Ignored when boost 3 is disabled."
+        }
+      }
+    },
+    "error": {
+      "invalid_area": "Select an existing Home Assistant area.",
+      "area_used": "This area already has a CMS room.",
+      "invalid_key": "Use lowercase letters, digits and single underscores; do not include cms_. Maximum 60 characters.",
+      "key_used": "That CMS room key is already configured.",
+      "invalid_name": "Enter a room name.",
+      "invalid_climate": "Select an existing climate entity.",
+      "invalid_sensor": "Select an existing temperature sensor with a supported temperature unit (°C, °F or K).",
+      "recursive_sensor": "Select an original sensor, not a CMS output.",
+      "duplicate_sensor": "Air and floor sources must be different.",
+      "entity_conflict": "An existing entity occupies {conflict}. Resolve the conflicting entity ID before continuing.",
+      "confirm_remove": "Confirm removal to continue.",
+      "invalid_model": "Select a supported model.",
+      "invalid_weight": "Hybrid weight must be between 0 and 100%.",
+      "invalid_thresholds": "Thresholds must be within 0–100% and strictly increase: stop < boost 1 < boost 2 < boost 3 (if enabled).",
+      "missing_thermostat": "Select the separate heat pump thermostat before enabling control.",
+      "feedback_thermostat": "The separate heat pump thermostat cannot also be a CMS room target thermostat."
+    }
+  }
+}
