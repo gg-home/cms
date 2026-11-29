@@ -44,13 +44,27 @@ class CMSSensor(CMSEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         if self.room is None:
-            if self.key == "heating_demand" or self.key.startswith("demand_"):
-                return {"room_demands": self.runtime.room_demands, "configured_room_count": len(self.runtime.rooms),
-                        "available_room_count": len(self.runtime.room_demands), "active_model": self.runtime.hub["model"],
-                        "hybrid_max_weight": self.runtime.hub["hybrid_max_weight"]}
-            return {"thermostat": self.runtime.hub["thermostat"], "control_enabled": self.runtime.hub["enabled"],
-                    "active_model": self.runtime.hub["model"], "control_status": self.runtime.control_status,
-                    "last_service_error": self.runtime.control_error}
+            return self._hub_attributes()
+        return self._room_attributes()
+
+    def _hub_attributes(self):
+        if self.key == "heating_demand" or self.key.startswith("demand_"):
+            return {
+                "room_demands": self.runtime.room_demands,
+                "configured_room_count": len(self.runtime.rooms),
+                "available_room_count": len(self.runtime.room_demands),
+                "active_model": self.runtime.hub["model"],
+                "hybrid_max_weight": self.runtime.hub["hybrid_max_weight"],
+            }
+        return {
+            "thermostat": self.runtime.hub["thermostat"],
+            "control_enabled": self.runtime.hub["enabled"],
+            "active_model": self.runtime.hub["model"],
+            "control_status": self.runtime.control_status,
+            "last_service_error": self.runtime.control_error,
+        }
+
+    def _room_attributes(self):
         room = self.room
         result = self.runtime.results[room["key"]]
         params = self.runtime.params[room["key"]]
@@ -58,7 +72,15 @@ class CMSSensor(CMSEntity, SensorEntity):
             role = self.key.split("_")[0]
             return {"source_sensor": room[role], "measurement_type": ROLES[role]}
         if self.key == "room_temperature":
-            attrs = {"available_sensor_count": result["available_sensor_count"], "total_weight": result["total_weight"], "temperature_source": "configured_sensors" if any(room.get(r) for r in ROLES) else "climate_current_temperature", "area_id": room["area_id"]}
+            attrs = {
+                "available_sensor_count": result["available_sensor_count"],
+                "total_weight": result["total_weight"],
+                "temperature_source": (
+                    "configured_sensors" if any(room.get(r) for r in ROLES)
+                    else "climate_current_temperature"
+                ),
+                "area_id": room["area_id"],
+            }
             for role, prefix in ROLES.items():
                 if room.get(role):
                     label = "air" if role == "air" else "floor_surface"

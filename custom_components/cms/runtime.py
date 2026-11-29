@@ -37,16 +37,35 @@ class Runtime:
     async def async_start(self):
         stored = await self.store.async_load() or {}
         for key, room in self.rooms.items():
-            self.params[key] = {p: parameter_value(p, stored.get(key, {}).get(p, room.get("initial", {}).get(p))) for p in parameter_keys(room)}
+            stored_params = stored.get(key, {})
+            initial_params = room.get("initial", {})
+            self.params[key] = {
+                param: parameter_value(
+                    param, stored_params.get(param, initial_params.get(param))
+                )
+                for param in parameter_keys(room)
+            }
         # Prune settings for removed rooms and persist initial values (including those from older releases).
         if stored != self.params:
             await self.store.async_save(self.params)
-        sources = {r[k] for r in self.rooms.values() for k in ("climate", "air", "floor", "convector_water", "floor_mean_water") if r.get(k)}
+        sources = self._source_entities()
+        if sources:
+            self.unsubscribe = async_track_state_change_event(
+                self.hass, sources, self._source_changed
+            )
+        self.refresh()
+
+    def _source_entities(self):
+        """Return every configured source, including diagnostic water sensors."""
+        sources = {
+            room[key]
+            for room in self.rooms.values()
+            for key in ("climate", "air", "floor", "convector_water", "floor_mean_water")
+            if room.get(key)
+        }
         if self.hub["thermostat"]:
             sources.add(self.hub["thermostat"])
-        if sources:
-            self.unsubscribe = async_track_state_change_event(self.hass, sources, self._source_changed)
-        self.refresh()
+        return sources
 
     @callback
     def start_control(self):
@@ -109,33 +128,69 @@ class Runtime:
 
     @callback
     def refresh(self):
+        """Refresh room measurements, then hub policy, then notify entities."""
         for key, room in self.rooms.items():
-            climate = self.hass.states.get(room["climate"])
-            attrs = climate.attributes if climate and climate.state not in ("unknown", "unavailable") else {}
-            unit = self.hass.config.units.temperature_unit
-            target = temperature(attrs.get("temperature"), unit)
-            fallback = temperature(attrs.get("current_temperature"), unit)
-            raw = {role: self.read_sensor(room[role]) for role in ROLES if room.get(role)}
-            result = calculate(raw, target, self.params[key], fallback)
-            result.update({role + "_temperature": value for role, value in raw.items()})
-            result.update({name + "_temperature": self.read_sensor(room.get(name)) for name in ("convector_water", "floor_mean_water")})
-            self.results[key] = result
+            self.results[key] = self._calculate_room(key, room)
+        self._refresh_hub()
+        for listener in tuple(self.listeners):
+            listener()
+
+    def _calculate_room(self, key, room):
+        climate = self.hass.states.get(room["climate"])
+        attrs = (
+            climate.attributes
+            if climate and climate.state not in ("unknown", "unavailable")
+            else {}
+        )
+        unit = self.hass.config.units.temperature_unit
+        target = temperature(attrs.get("temperature"), unit)
+        fallback = temperature(attrs.get("current_temperature"), unit)
+        raw = {
+            role: self.read_sensor(room[role]) for role in ROLES if room.get(role)
+        }
+        result = calculate(raw, target, self.params[key], fallback)
+        result.update({role + "_temperature": value for role, value in raw.items()})
+        result.update({
+            name + "_temperature": self.read_sensor(room.get(name))
+            for name in ("convector_water", "floor_mean_water")
+        })
+        return result
+
+    def _room_demands_by_entity_id(self):
+        """Keep diagnostic keys aligned with registry-renamed entities."""
         registry = er.async_get(self.hass)
         demands = {}
         for key, room in self.rooms.items():
-            entity_id = registry.async_get_entity_id("sensor", DOMAIN, uid(room, "heating_demand")) or "sensor." + uid(room, "heating_demand")
+            unique_id = uid(room, "heating_demand")
+            entity_id = (
+                registry.async_get_entity_id("sensor", DOMAIN, unique_id)
+                or "sensor." + unique_id
+            )
             demands[entity_id] = self.results[key]["heating_demand"]
-        self.model_values, self.room_demands = calculate_models(demands, self.hub)
+        return demands
+
+    def _refresh_hub(self):
+        self.model_values, self.room_demands = calculate_models(
+            self._room_demands_by_entity_id(), self.hub
+        )
         self.global_value = self.model_values.get(self.hub["model"])
-        thermostat = self.hass.states.get(self.hub["thermostat"]) if self.hub["thermostat"] else None
-        self.control_offset, self.control_reference, self.control_target, self.control_status = recommendation(
-            self.global_value, self.hub, thermostat, self.hass.config.units.temperature_unit)
-        if validate(self.hub) or (self.hub["thermostat"] and any(r["climate"] == self.hub["thermostat"] for r in self.rooms.values())):
+        thermostat_id = self.hub["thermostat"]
+        thermostat = self.hass.states.get(thermostat_id) if thermostat_id else None
+        (
+            self.control_offset,
+            self.control_reference,
+            self.control_target,
+            self.control_status,
+        ) = recommendation(
+            self.global_value, self.hub, thermostat, self.hass.config.units.temperature_unit
+        )
+        if validate(self.hub) or (
+            thermostat_id
+            and any(room["climate"] == thermostat_id for room in self.rooms.values())
+        ):
             self.control_status = "invalid_configuration"
         if self.control_status == "in_sync":
             self.control_error = None
-        for listener in tuple(self.listeners):
-            listener()
 
     async def async_set_parameter(self, room_key, key, value):
         lo, hi, _, _ = PARAMETERS[key]
