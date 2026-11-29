@@ -1,11 +1,12 @@
 {
   "domain": "cms",
   "name": "CMS - Climate Management System",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "config_flow": true,
   "integration_type": "hub",
   "iot_class": "local_push",
-  "documentation": "https://www.home-assistant.io/integrations/",
+  "documentation": "https://github.com/gg-home/cms",
   "codeowners": [],
-  "requirements": []
+  "requirements": [],
+  "issue_tracker": "https://github.com/gg-home/cms/issues"
 }
