@@ -1,8 +1,12 @@
-# CMS — Climate Management System (1.1.1)
+# CMS — Climate Management System (1.1.2)
 
 Local Home Assistant custom integration (not a Supervisor add-on). No external dependencies or cloud. This release upgrades 1.0.0 or 1.1.0 in place. Version 1.1.1 removes the installation-specific room importer without changing existing room configuration or control behavior.
 
-## Upgrade from CMS 1.0.0 or 1.1.0
+## Marketplace installation and upgrade
+
+On Home Assistant 2026.11 or later, open Settings → Marketplace and add the custom repository `https://github.com/gg-home/cms` using Add from link. Select Integration if prompted, open CMS, and install the published 1.1.2 release or later. For an existing manual installation, take a full backup first and temporarily disable automatic heat pump control. Keep the CMS config entry and its parameter storage. Do not remove CMS through Devices & services. Install over the existing integration directory if Marketplace permits; if it refuses because the files already exist, stop and investigate before removing anything. Restart Home Assistant Core after updating an already loaded integration. Verify all existing rooms, tuning parameters, model, control settings and Marketplace update tracking before resuming automatic control. For a fresh installation, add CMS through its setup flow if prompted.
+
+## Manual upgrade from CMS 1.0.0, 1.1.0 or 1.1.1
 
 1. Back up Home Assistant, including `/config/.storage` and `/config/custom_components/cms`. Save a copy of the old integration folder.
 2. Extract the release archive. Replace only `/config/custom_components/cms` with the included `custom_components/cms` folder. Do not delete the CMS integration in the UI or remove any configured rooms or entities. Do not edit `.storage` manually.
@@ -71,4 +75,4 @@ Run `python -m unittest discover -s tests -v`. These are pure calculation and mo
 
 ## Repository setup
 
-The archive is structured as a repository root. Commit the contents (not the ZIP itself) to your repository. Set the manifest `documentation` URL to the repository documentation and add the appropriate `issue_tracker` and `codeowners` when the repository URL and maintainer are known. Choose a license before offering the code for public reuse. Do not commit Home Assistant configuration, backups, `.storage`, credentials or personal entity lists.
+The archive is structured as a repository root. Commit the contents (not the ZIP itself) to your repository. The manifest links to the repository and issue tracker. Confirm the maintainer GitHub handle before setting `codeowners`. Publish a GitHub release tagged with the exact manifest version (for example `1.1.2`). The `hacs.json` minimum version is conservatively set to 2026.11.0 for Marketplace distribution, not a tested minimum for manual installations. Choose a license before offering the code for public reuse. Do not commit Home Assistant configuration, backups, `.storage`, credentials or personal entity lists.
