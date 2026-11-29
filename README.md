@@ -89,6 +89,20 @@ After adding a room, open its CMS room device in Settings → Devices & services
 
 A room at or above its target produces 0% demand; a deficit of 1.5°C or more produces 100% with the default full demand error. Changing the global Maximum/Average/Hybrid model does not change any room's demand. Room HVAC mode does not gate this calculation, and CMS never writes to room thermostats.
 
+## Interactive room demand simulator
+
+Open or download [the standalone HTML calculator](tools/room-demand-calculator.html) from the repository and open the saved file in your browser. No network, installation, Home Assistant login or live entity connection is required. It is a sandbox: changing any slider has no effect on CMS configuration or heating equipment.
+
+The calculator supports room target temperature, optional air and floor readings, weights, offsets, full demand error, unavailable sources and thermostat fallback. It shows the effective temperature, error, room demand and the demand curve. Reset restores the documented example.
+
+For optional local Home Assistant access:
+
+1. Copy `tools/room-demand-calculator.html` to `/config/www/cms/room-demand-calculator.html` (create the directories if needed; restart Home Assistant if `www` is new).
+2. Open `/local/cms/room-demand-calculator.html` on your Home Assistant instance. You can bookmark it or add a link from a dashboard Markdown card: `[CMS room demand simulator](/local/cms/room-demand-calculator.html)`.
+3. Replace the copied file when updating the simulator. Files under `www` are served without Home Assistant authentication; this calculator contains no personal data or credentials. Never add secrets to it.
+
+The calculator is deliberately separate from the integration runtime. The repository's Node.js parity test compares its results to the authoritative Python model.
+
 ## Code structure
 
 - `model.py`: unchanged room math and legacy aggregation helper.
