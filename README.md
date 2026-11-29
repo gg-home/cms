@@ -1,4 +1,4 @@
-# CMS — Climate Management System (1.1.2)
+# CMS — Climate Management System
 
 Local Home Assistant custom integration (not a Supervisor add-on). No external dependencies or cloud. This release upgrades 1.0.0 or 1.1.0 in place. Version 1.1.1 removes the installation-specific room importer without changing existing room configuration or control behavior.
 
@@ -12,8 +12,8 @@ On Home Assistant 2026.11 or later, open Settings → Marketplace and add the cu
 2. Extract the release archive. Replace only `/config/custom_components/cms` with the included `custom_components/cms` folder. Do not delete the CMS integration in the UI or remove any configured rooms or entities. Do not edit `.storage` manually.
 3. Restart Home Assistant Core. The existing config entry remains version 1, with exactly the same room structure, room keys, entity unique IDs, global demand unique ID, and parameter storage key and schema. New hub settings are read with defaults if absent. Existing rooms and number values should be retained without importing or adding them again. Existing hub settings, including the selected model and control enabled flag, are retained. If absent (as in 1.0.0), the model defaults to MAX and thermostat control defaults to disabled.
 4. Confirm existing CMS room devices, values, number settings and `sensor.cms_heating_demand` are unchanged. Confirm the new hub sensors exist. If a new ID is occupied by another entity, HA may assign a suffix; inspect the CMS device to find the actual ID. Do not delete existing room entities.
-5. Settings → Devices & services → CMS → Configure → **Demand aggregation model**. Select MAX, Average or Hybrid and configure the hybrid maximum weight if desired.
-6. Configure → **Heat pump thermostat control**. Select the separate heat pump climate entity. Leave automatic control off. Set thresholds and review the recommended thermostat target and control status on the CMS device.
+5. Settings → Devices & services → CMS → Configure → **Heating demand model**. Select MAX, Average or Hybrid and configure the hybrid maximum weight if desired.
+6. Configure → **Heat pump control**. Select the separate heat pump climate entity. Leave automatic control off. Set thresholds and review the recommended thermostat target and control status on the CMS device.
 7. Before enabling control, disable any other automation/script that writes the same heat pump setpoint. Keep all independent plant safety/flow protections intact. Enable the CMS controller only after verifying the recommended temperatures and that the heat pump reports `heat` mode and supports a single target temperature. No additional automation is needed for the CMS setpoint controller.
 
 Fresh installation: copy the same integration folder, restart, add CMS once in Settings → Devices & services → Add integration. Add rooms through Configure.
@@ -38,7 +38,7 @@ All four thresholds are configurable in percent. Stop is inclusive; boosts start
 
 The recommended values update when room sources, settings or the reference thermostat change. When enabled, the controller runs immediately after setup/reload and then at the configured thermostat synchronization interval (1–60 whole minutes, default 1 minute for both existing and new installations), with at most one in-flight request; it calls `climate.set_temperature` only when the reported target differs. Commands use Celsius, require `heat` mode, valid reference and actual setpoint, a single target temperature feature, supported target bounds and a compatible half-degree grid when the thermostat advertises a step. It will not force an out-of-range target. It never changes HVAC mode. In monitor mode, it still computes the recommendation without writing. Set the interval under Configure → Heat pump control. Longer intervals reduce the frequency of external setpoint updates and retries without slowing the demand or recommendation sensors, but can delay responses to changes in demand. For controllers with slow internal temperature adaptation, such as Mitsubishi FTC6, 10 minutes is a reasonable starting point to evaluate; it is not a manufacturer-verified requirement. Saving options reloads CMS and triggers an immediate check when control is enabled.
 
-If no valid demand/reference is available, the climate is unavailable/off/cooling, settings are invalid, or the proposed setpoint is unsupported, no command is sent; the heat pump retains its existing setpoint. Partial room availability uses the remaining valid rooms, so watch the available room count. Commands are retried at the next cycle when the target still differs; request failures are logged and shown as `last_service_error`. A service call has a 30-second wait limit. No hysteresis or minimum band dwell is implemented beyond the 60-second cadence. Disabling control does not reset the previous target. Keep the native heat-pump protections and any external safety interlocks. Manual setpoint changes while automatic control is enabled will be overridden when they differ from the recommendation.
+If no valid demand/reference is available, the climate is unavailable/off/cooling, settings are invalid, or the proposed setpoint is unsupported, no command is sent; the heat pump retains its existing setpoint. Partial room availability uses the remaining valid rooms, so watch the available room count. Commands are retried at the next cycle when the target still differs; request failures are logged and shown as `last_service_error`. A service call has a 30-second wait limit. No hysteresis or minimum band dwell is implemented beyond the configured synchronization interval. Disabling control does not reset the previous target. Keep the native heat-pump protections and any external safety interlocks. Manual setpoint changes while automatic control is enabled will be overridden when they differ from the recommendation.
 
 ## Hub sensors
 
@@ -66,7 +66,7 @@ Hub settings live under `options.hub`, separate from `options.rooms`. All option
 - `model.py`: unchanged room math and legacy aggregation helper.
 - `demand_models.py`: model registry; each model accepts valid room demands and a hub settings dictionary. Add a model function and registry entry to create a new diagnostic sensor and selection option automatically. New model-specific tunables, if needed, require defaults/validation/UI fields.
 - `control.py`: independent threshold policy, reference-to-target calculation, and command eligibility.
-- `runtime.py`: source tracking, parameter persistence, model evaluation and bounded periodic thermostat service calls.
+- `runtime.py`: source tracking, parameter persistence, room calculation orchestration, hub evaluation and bounded periodic thermostat service calls.
 - `config_flow.py`: setup description, separate options forms for model and control, room CRUD.
 
 ## Validation and rollback

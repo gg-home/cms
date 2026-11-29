@@ -47,6 +47,20 @@ def source_error(hass, entity_id):
     return None
 
 
+def _climate_exists(hass, entity_id):
+    """Accept registered climates even when their state is not yet available."""
+    return entity_id.startswith("climate.") and (
+        hass.states.get(entity_id) or er.async_get(hass).async_get(entity_id)
+    )
+
+
+def _percent_selector():
+    return sel.NumberSelector(sel.NumberSelectorConfig(
+        min=0, max=100, step=0.1, unit_of_measurement="%",
+        mode=sel.NumberSelectorMode.BOX,
+    ))
+
+
 class CMSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -84,7 +98,13 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         return self.async_show_menu(step_id="init", menu_options=options)
 
     def _save_hub(self, hub):
-        return self.async_create_entry(title="", data={**self.config_entry.options, "hub": hub})
+        return self._save_options(hub=hub)
+
+    def _save_options(self, **updates):
+        """Preserve unrelated and legacy options on every configuration write."""
+        return self.async_create_entry(
+            title="", data={**self.config_entry.options, **updates}
+        )
 
     async def async_step_demand_model(self, user_input=None):
         hub = settings_from(self.config_entry.options)
@@ -95,7 +115,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 errors["base"] = error
             else:
                 return self._save_hub(candidate)
-        percent = sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=100, step=0.1, unit_of_measurement="%", mode=sel.NumberSelectorMode.BOX))
+        percent = _percent_selector()
         schema = vol.Schema({
             vol.Required("model"): sel.SelectSelector(sel.SelectSelectorConfig(options=[{"value": k, "label": v[0]} for k,v in MODELS.items()], mode=sel.SelectSelectorMode.DROPDOWN)),
             vol.Required("hybrid_max_weight"): percent,
@@ -108,7 +128,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         if user_input is not None:
             candidate = hub | user_input | {"thermostat": user_input.get("thermostat") or None}
             thermostat = candidate["thermostat"]
-            if thermostat and (not thermostat.startswith("climate.") or (not self.hass.states.get(thermostat) and not er.async_get(self.hass).async_get(thermostat))):
+            if thermostat and not _climate_exists(self.hass, thermostat):
                 errors["thermostat"] = "invalid_climate"
             elif thermostat and any(r["climate"] == thermostat for r in self.rooms):
                 errors["thermostat"] = "feedback_thermostat"
@@ -116,7 +136,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 errors["base"] = error
             else:
                 return self._save_hub(candidate)
-        percent = sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=100, step=0.1, unit_of_measurement="%", mode=sel.NumberSelectorMode.BOX))
+        percent = _percent_selector()
         schema = vol.Schema({
             vol.Optional("thermostat"): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate")),
             vol.Required("enabled"): sel.BooleanSelector(),
@@ -182,7 +202,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             if not name:
                 errors["name"] = "invalid_name"
             climate = new["climate"]
-            if not climate.startswith("climate.") or (not self.hass.states.get(climate) and not er.async_get(self.hass).async_get(climate)):
+            if not _climate_exists(self.hass, climate):
                 errors["climate"] = "invalid_climate"
             if climate == settings_from(self.config_entry.options)["thermostat"]:
                 errors["climate"] = "feedback_thermostat"
@@ -197,7 +217,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                     errors["base"] = "entity_conflict"
                     placeholders["conflict"] = conflict
                 else:
-                    return self.async_create_entry(title="", data={**self.config_entry.options, "rooms": candidate})
+                    return self._save_options(rooms=candidate)
         schema = {vol.Required("name"): sel.TextSelector()}
         if not self._editing:
             schema[vol.Required("key")] = sel.TextSelector()
@@ -222,5 +242,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
 
     async def async_step_remove_room(self, user_input=None):
         if user_input is not None and user_input.get("confirm"):
-            return self.async_create_entry(title="", data={**self.config_entry.options, "rooms": [r for r in self.rooms if r["key"] != user_input["room"]]})
+            return self._save_options(
+                rooms=[r for r in self.rooms if r["key"] != user_input["room"]]
+            )
         return self.async_show_form(step_id="remove_room", data_schema=vol.Schema({vol.Required("room"): self._room_selector(), vol.Required("confirm", default=False): sel.BooleanSelector()}), errors={"confirm": "confirm_remove"} if user_input is not None else {})

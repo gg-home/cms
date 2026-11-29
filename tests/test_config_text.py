@@ -42,7 +42,8 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         for name, fields in {
             "demand_model": {"model", "hybrid_max_weight"},
             "heat_pump_control": {"thermostat", "enabled", "stop_at", "boost_1_at",
-                                  "boost_2_at", "use_third_step", "boost_3_at"},
+                                  "boost_2_at", "use_third_step", "boost_3_at",
+                                  "sync_interval_minutes"},
         }.items():
             with self.subTest(step=name):
                 step = self.steps[name]
@@ -51,3 +52,22 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                 for key in fields:
                     self.assertTrue(step["data"][key].strip())
                     self.assertTrue(step["data_description"][key].strip())
+
+    def test_options_writes_preserve_unrelated_settings(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "CMSOptionsFlow")
+        method = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                      and n.name == "_save_options")
+        namespace = {}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), "<options>", "exec"), namespace)
+        original = {"rooms": [{"key": "bed"}], "hub": {"model": "max"}, "legacy": 42}
+        flow = SimpleNamespace(
+            config_entry=SimpleNamespace(options=original),
+            async_create_entry=lambda **kw: kw,
+        )
+        save = namespace["_save_options"]
+        self.assertEqual(save(flow, hub={"model": "hybrid"})["data"],
+                         {**original, "hub": {"model": "hybrid"}})
+        self.assertEqual(save(flow, rooms=[])["data"], {**original, "rooms": []})
+        self.assertEqual(original, {"rooms": [{"key": "bed"}], "hub": {"model": "max"}, "legacy": 42})

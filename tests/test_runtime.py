@@ -237,3 +237,54 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.async_stop_control()
         self.assertIsNone(runtime.control_unsubscribe)
         runtime.stop()
+
+    async def test_diagnostic_sources_do_not_change_demand(self):
+        room = self.entry.options["rooms"][0]
+        room["convector_water"] = "sensor.water"
+        room["floor_mean_water"] = "sensor.floor_water"
+        self.states["sensor.water"] = types.SimpleNamespace(
+            state="38", attributes={"unit_of_measurement": "°C"}
+        )
+        runtime = self.runtime_class(self.hass, self.entry)
+        await runtime.async_start()
+        self.assertEqual(
+            self.callbacks[0][0],
+            {"climate.bed", "sensor.air", "sensor.floor", "sensor.water", "sensor.floor_water"},
+        )
+        self.assertEqual(runtime.results["bed"]["convector_water_temperature"], 38)
+        self.assertIsNone(runtime.results["bed"]["floor_mean_water_temperature"])
+        self.states["sensor.water"].state = "45"
+        self.callbacks[0][1](None)
+        self.assertEqual(runtime.results["bed"]["convector_water_temperature"], 45)
+        self.assertEqual(runtime.results["bed"]["room_temperature"], 24.11)
+        self.assertEqual(runtime.global_value, 0)
+        runtime.stop()
+
+    async def test_registry_renamed_demand_entity_is_preserved(self):
+        runtime = self.runtime_class(self.hass, self.entry)
+        registry = types.SimpleNamespace(
+            async_get_entity_id=lambda *args: "sensor.custom_bed_demand"
+        )
+        with patch("cms_test.runtime.er.async_get", return_value=registry):
+            await runtime.async_start()
+            self.assertEqual(runtime.room_demands, {"sensor.custom_bed_demand": 0})
+            self.states["climate.bed"].attributes["temperature"] = 25
+            runtime.refresh()
+            self.assertEqual(runtime.room_demands, {"sensor.custom_bed_demand": 59.3})
+            self.assertEqual(runtime.global_value, 59.3)
+        runtime.stop()
+
+    async def test_failed_parameter_save_preserves_runtime_and_storage(self):
+        runtime = self.runtime_class(self.hass, self.entry)
+        await runtime.async_start()
+        before = deepcopy(runtime.params)
+        stored = deepcopy(self.data)
+        updates = []
+        runtime.subscribe(lambda: updates.append(runtime.global_value))
+        with patch.object(runtime.store, "async_save", side_effect=OSError("disk error")):
+            with self.assertRaises(OSError):
+                await runtime.async_set_parameter("bed", "full_demand_error", 2)
+        self.assertEqual(runtime.params, before)
+        self.assertEqual(self.data, stored)
+        self.assertEqual(updates, [])
+        runtime.stop()
