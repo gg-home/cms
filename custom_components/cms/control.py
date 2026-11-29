@@ -3,11 +3,15 @@ from decimal import Decimal, ROUND_HALF_UP
 from .model import numeric
 from .demand_models import MODELS
 
+MIN_SYNC_INTERVAL_MINUTES = 1
+MAX_SYNC_INTERVAL_MINUTES = 60
+
 DEFAULTS = {
     'model': 'max', 'hybrid_max_weight': 70,
     'enabled': False, 'thermostat': None,
     'stop_at': 5, 'boost_1_at': 25, 'boost_2_at': 50, 'boost_3_at': 75,
     'use_third_step': True,
+    'sync_interval_minutes': MIN_SYNC_INTERVAL_MINUTES,
 }
 
 
@@ -25,6 +29,10 @@ def validate(settings):
     active = thresholds if settings['use_third_step'] else thresholds[:3]
     if any(v is None or not 0 <= v <= 100 for v in thresholds) or any(a >= b for a,b in zip(active, active[1:])):
         return 'invalid_thresholds'
+    interval = numeric(settings['sync_interval_minutes'])
+    if (isinstance(settings['sync_interval_minutes'], bool) or interval is None
+            or not interval.is_integer() or not MIN_SYNC_INTERVAL_MINUTES <= interval <= MAX_SYNC_INTERVAL_MINUTES):
+        return 'invalid_sync_interval'
     if settings['enabled'] and not settings['thermostat']:
         return 'missing_thermostat'
     return None

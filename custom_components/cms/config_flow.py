@@ -9,7 +9,7 @@ from homeassistant.util import slugify
 
 from .const import DOMAIN, HUB_KEYS, hub_uid, uid
 from .model import sensor_keys, parameter_keys
-from .control import settings_from, validate
+from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
@@ -120,6 +120,9 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         schema = vol.Schema({
             vol.Optional("thermostat"): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate")),
             vol.Required("enabled"): sel.BooleanSelector(),
+            vol.Required("sync_interval_minutes"): sel.NumberSelector(sel.NumberSelectorConfig(
+                min=MIN_SYNC_INTERVAL_MINUTES, max=MAX_SYNC_INTERVAL_MINUTES, step=1,
+                unit_of_measurement="min", mode=sel.NumberSelectorMode.BOX)),
             vol.Required("stop_at"): percent,
             vol.Required("boost_1_at"): percent,
             vol.Required("boost_2_at"): percent,

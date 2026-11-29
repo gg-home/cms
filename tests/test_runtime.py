@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from copy import deepcopy
+from datetime import timedelta
 
 class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -174,6 +175,39 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.async_apply_control()
         self.assertIsNone(runtime.control_error)
         runtime.stop()
+
+    async def test_configured_sync_interval(self):
+        import asyncio
+        ns = types.SimpleNamespace
+        self.hass.async_create_task = asyncio.create_task
+        self.states['climate.heat_pump'] = ns(state='heat', attributes={'temperature':24,'current_temperature':24,'min_temp':10,'max_temp':30,'target_temp_step':0.5,'supported_features':1})
+        for options, minutes in [({}, 1), ({'sync_interval_minutes': 10}, 10), ({'sync_interval_minutes': 60}, 60)]:
+            with self.subTest(minutes=minutes):
+                self.entry.options['hub'] = {'thermostat':'climate.heat_pump','enabled':True} | options
+                self.states['climate.heat_pump'].attributes['temperature'] = 24
+                self.states['climate.bed'].attributes['temperature'] = 24
+                calls = []
+                async def call(domain, service, data, blocking):
+                    calls.append(data['temperature'])
+                    self.states['climate.heat_pump'].attributes['temperature'] = data['temperature']
+                self.hass.services = ns(async_call=call)
+                runtime = self.runtime_class(self.hass, self.entry)
+                await runtime.async_start()
+                with patch('cms_test.runtime.async_track_time_interval') as track:
+                    runtime.start_control()
+                    track.assert_called_once_with(self.hass, runtime._control_tick, timedelta(minutes=minutes))
+                    await runtime.control_task
+                    self.assertEqual(calls, [23])  # Immediate initial synchronization.
+                    self.states['climate.bed'].attributes['temperature'] = 25
+                    self.callbacks[-1][1](None)
+                    self.assertEqual(runtime.control_target, 25)
+                    self.assertEqual(calls, [23])  # Recalculation does not write.
+                    track.call_args.args[1](None)
+                    await runtime.control_task
+                    self.assertEqual(calls, [23, 25])
+                    await runtime.async_stop_control()
+                    track.return_value.assert_called_once_with()
+                runtime.stop()
 
     async def test_periodic_controller_lifecycle_and_retry(self):
         import asyncio
