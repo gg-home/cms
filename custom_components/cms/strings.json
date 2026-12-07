@@ -129,7 +129,7 @@
           "defrost_sensor": "Optional original state sensor. Leave empty to omit this blocker.",
           "defrost_active": "Exact raw active state in Developer Tools, case sensitive.",
           "defrost_inactive": "Exact raw normal state. Other states are unknown.",
-          "dhw_sensor": "Optional actual DHW operating-state sensor; not a schedule.",
+          "dhw_sensor": "Optional actual DHW operating-state sensor, binary sensor or switch. A Force DHW switch indicates a request and may not cover automatic DHW; verify that its ON/OFF history matches actual production before use. CMS only reads this entity.",
           "dhw_active": "Exact raw state indicating DHW production.",
           "dhw_inactive": "Exact raw non-DHW state.",
           "water_sensor": "Must represent space-heating supply even while secondary pumps are stopped; do not use stagnant room water or DHW feed.",
@@ -166,7 +166,8 @@
       "missing_water_sensor": "Select a representative water temperature sensor for temperature-based blockers.",
       "invalid_circulation_thresholds": "Use valid Celsius thresholds with recovery above stop, and a whole number of seconds from 0 to 600.",
       "invalid_circulation_source": "Select an existing original entity, not a CMS output.",
-      "circulation_snapshot_pending": "The pump list cannot change while a saved suspension is pending. Resolve the suspension first."
+      "circulation_snapshot_pending": "The pump list cannot change while a saved suspension is pending. Resolve the suspension first.",
+      "circulation_source_is_pump": "A circulation pump cannot also be a circulation blocker input."
     }
   }
 }

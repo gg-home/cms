@@ -42,3 +42,18 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNotNone(policy.validate(s | {"enabled": True}))
         self.assertIsNotNone(policy.validate(s | {"cold_enabled": True}))
         self.assertIsNotNone(policy.validate(s | {"cold_resume": 25}))
+
+    def test_dhw_switch_is_supported_and_cannot_be_a_managed_pump(self):
+        settings = policy.settings_from({"circulation": {
+            "enabled": True, "pumps": ["switch.floor_pump"],
+            "dhw_sensor": "switch.force_dhw",
+        }})
+        self.assertIn("switch", policy.STATE_SOURCE_DOMAINS["dhw"])
+        self.assertIsNone(policy.validate(settings))
+        self.assertTrue(policy.state_blocker(settings["dhw_sensor"], "on", "on", "off"))
+        self.assertFalse(policy.state_blocker(settings["dhw_sensor"], "off", "on", "off"))
+        self.assertIsNone(policy.state_blocker(settings["dhw_sensor"], "unavailable", "on", "off"))
+        self.assertEqual(policy.validate(settings | {"dhw_sensor": "switch.floor_pump"}),
+                         "circulation_source_is_pump")
+        self.assertEqual(policy.validate(settings | {"dhw_sensor": "light.dhw"}),
+                         "invalid_circulation_source")

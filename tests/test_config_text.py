@@ -90,3 +90,12 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(phrase, step["description"])
         for field in ("climate", "air", "floor", "convector_water", "floor_mean_water"):
             self.assertTrue(step["data_description"][field].strip())
+
+    def test_dhw_selector_uses_shared_source_domains(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+                   and n.name == "CMSOptionsFlow")
+        method = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef)
+                      and n.name == "async_step_circulation_control")
+        self.assertTrue(any(isinstance(n, ast.Name) and n.id == "STATE_SOURCE_DOMAINS"
+                            for n in ast.walk(method)))
