@@ -288,3 +288,155 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.data, stored)
         self.assertEqual(updates, [])
         runtime.stop()
+
+    async def _circulation_fixture(self, **overrides):
+        ns = types.SimpleNamespace
+        pumps = ["switch.l0_pump", "switch.l1_pump", "switch.l2_pump"]
+        for pump, state in zip(pumps, ("on", "off", "on")):
+            self.states[pump] = ns(state=state, attributes={})
+        self.states["sensor.defrost"] = ns(state="Normal", attributes={})
+        self.states["binary_sensor.dhw"] = ns(state="off", attributes={})
+        self.states["sensor.supply"] = ns(state="32", attributes={"unit_of_measurement": "°C"})
+        self.entry.options["circulation"] = {
+            "enabled": True, "pumps": pumps, "defrost_sensor": "sensor.defrost",
+            "dhw_sensor": "binary_sensor.dhw", "water_sensor": "sensor.supply",
+            "recovery_seconds": 0,
+        } | overrides
+        calls = []
+
+        async def call(domain, service, data, blocking):
+            self.assertEqual(domain, "switch")
+            calls.append((service, data["entity_id"]))
+            self.states[data["entity_id"]].state = service.removeprefix("turn_")
+
+        self.hass.services = ns(async_call=call)
+        runtime = self.runtime_class(self.hass, self.entry)
+        await runtime.async_start()
+        self.addCleanup(runtime.stop)
+        cls = importlib.import_module("cms_test.circulation").CirculationController
+        controller = cls(runtime)
+        await controller.async_load()
+        return runtime, controller, pumps, calls
+
+    async def test_circulation_overlap_and_restart_preserve_original_pumps(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture()
+        await controller.async_reconcile()
+        self.assertTrue(controller.allowed)
+        self.assertEqual(calls, [])
+        self.states["binary_sensor.dhw"].state = "on"
+        await controller.async_reconcile()
+        self.assertEqual(controller.snapshot, [pumps[0], pumps[2]])
+        self.assertEqual(self.data["cms.test.circulation"]["snapshot"], controller.snapshot)
+        self.assertEqual(calls, [("turn_off", pumps[0]), ("turn_off", pumps[2])])
+        self.assertEqual(controller.status, "suspended")
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.states["sensor.defrost"].state = "Normal"
+        await controller.async_reconcile()
+        self.assertFalse(controller.allowed)
+        self.assertEqual(len(calls), 2)
+        restarted = type(controller)(runtime)
+        await restarted.async_load()
+        await restarted.async_reconcile()
+        self.assertEqual(restarted.snapshot, [pumps[0], pumps[2]])
+        self.states["binary_sensor.dhw"].state = "off"
+        await restarted.async_reconcile()
+        self.assertEqual(calls[-2:], [("turn_on", pumps[0]), ("turn_on", pumps[2])])
+        self.assertEqual(self.states[pumps[1]].state, "off")
+        self.assertIsNone(restarted.snapshot)
+        self.assertIsNone(self.data["cms.test.circulation"]["snapshot"])
+
+    async def test_circulation_unknown_and_confirmation(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.states["sensor.defrost"].state = "unavailable"
+        await controller.async_reconcile()
+        self.assertIsNone(controller.allowed)
+        self.assertEqual(controller.status, "inputs_unavailable")
+        self.assertEqual(len(calls), 2)
+        self.states["sensor.defrost"].state = "Normal"
+        self.states[pumps[0]].state = "unavailable"
+        await controller.async_reconcile()
+        self.assertEqual(controller.status, "restoring")
+        self.assertIsNotNone(controller.snapshot)
+        self.states[pumps[0]].state = "off"
+        await controller.async_reconcile()
+        self.assertEqual(controller.status, "permitted")
+        self.assertIsNone(controller.snapshot)
+        self.assertEqual([self.states[p].state for p in pumps], ["on", "off", "on"])
+
+    async def test_circulation_monitor_only_and_empty_snapshot(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture(enabled=False)
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.assertFalse(controller.allowed)
+        self.assertEqual(controller.status, "monitor_only")
+        self.assertEqual(calls, [])
+        controller.settings["enabled"] = True
+        for pump in pumps:
+            self.states[pump].state = "off"
+        await controller.async_reconcile()
+        self.assertEqual(controller.snapshot, [])
+        self.states["sensor.defrost"].state = "Normal"
+        await controller.async_reconcile()
+        self.assertIsNone(controller.snapshot)
+        self.assertEqual(calls, [])
+
+    async def test_circulation_storage_failure_does_not_stop_without_snapshot(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        with patch.object(controller.store, "async_save", side_effect=OSError("disk failure")):
+            with self.assertLogs("cms_test.circulation", level="WARNING"):
+                await controller.async_reconcile()
+        self.assertEqual(controller.status, "error")
+        self.assertEqual(calls, [])
+        self.assertIsNone(controller.snapshot)
+        await controller.async_reconcile()
+        self.assertEqual(controller.status, "suspended")
+        self.assertEqual(len(calls), 2)
+
+    async def test_circulation_cold_water_recovery_delay(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture(
+            cold_enabled=True, recovery_seconds=30)
+        self.states["sensor.supply"].state = "26"
+        with patch("cms_test.circulation.monotonic", return_value=100):
+            await controller.async_reconcile()
+        self.states["sensor.supply"].state = "28"
+        await controller.async_reconcile()
+        self.assertFalse(controller.allowed)
+        self.states["sensor.supply"].state = "29"
+        with patch("cms_test.circulation.monotonic", return_value=200):
+            await controller.async_reconcile()
+        self.assertEqual(controller.status, "recovery_delay")
+        with patch("cms_test.circulation.monotonic", return_value=229):
+            await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        with patch("cms_test.circulation.monotonic", return_value=230):
+            await controller.async_reconcile()
+        self.assertEqual(len(calls), 4)
+        self.assertIsNone(controller.snapshot)
+
+    async def test_circulation_rejects_changed_pump_list_after_restart(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.states["sensor.defrost"].state = "Normal"
+        self.entry.options["circulation"]["pumps"] = [pumps[0], pumps[2]]
+        restarted = type(controller)(runtime)
+        await restarted.async_load()
+        await restarted.async_reconcile()
+        self.assertEqual(restarted.status, "snapshot_configuration_mismatch")
+        self.assertEqual(len(calls), 2)
+
+    async def test_cms_activity_suppresses_duplicate_decisions(self):
+        runtime, controller, pumps, calls = await self._circulation_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        history = deepcopy(runtime.activity.history)
+        await controller.async_reconcile()
+        self.assertEqual(runtime.activity.history, history)
+        self.states["sensor.defrost"].state = "Normal"
+        await controller.async_reconcile()
+        self.assertTrue(any("Circulation restored" in item["message"]
+                            for item in runtime.activity.history))

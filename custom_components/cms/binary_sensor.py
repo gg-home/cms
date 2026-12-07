@@ -39,7 +39,8 @@ class CirculationSensor(BinarySensorEntity):
         return {"active_blockers": [k for k, v in c.blockers.items() if v is True],
                 "unknown_blockers": [k for k, v in c.blockers.items() if v is None],
                 "control_enabled": c.settings["enabled"], "status": c.status,
-                "saved_pumps": c.snapshot, "water_temperature": c.water,
+                "saved_pumps": c.snapshot, "snapshot_pumps": c.snapshot_pumps,
+                "water_temperature": c.water,
                 "last_error": c.error}
 
     async def async_added_to_hass(self):

@@ -44,6 +44,10 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
             "heat_pump_control": {"thermostat", "enabled", "stop_at", "boost_1_at",
                                   "boost_2_at", "use_third_step", "boost_3_at",
                                   "sync_interval_minutes"},
+            "circulation_control": {"enabled", "pumps", "defrost_sensor", "defrost_active",
+                                    "defrost_inactive", "dhw_sensor", "dhw_active", "dhw_inactive",
+                                    "water_sensor", "cold_enabled", "cold_stop", "cold_resume",
+                                    "low_demand_enabled", "residual_stop", "recovery_seconds"},
         }.items():
             with self.subTest(step=name):
                 step = self.steps[name]

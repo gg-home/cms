@@ -87,10 +87,11 @@ class Runtime:
         self.refresh()
         if self.control_status != "pending":
             return
+        target, offset = self.control_target, self.control_offset
         try:
             async with asyncio.timeout(30):
                 await self.hass.services.async_call("climate", "set_temperature", {
-                    "entity_id": self.hub["thermostat"], "temperature": self.control_target,
+                    "entity_id": self.hub["thermostat"], "temperature": target,
                 }, blocking=True)
         except Exception as err:
             self.control_error = str(err)
@@ -98,8 +99,8 @@ class Runtime:
             self.activity.publish(f"Heat pump setpoint request failed: {err}", key="heat_pump_error", value=str(err))
         else:
             self.control_error = None
-            self.activity.publish(f"Heat pump setpoint requested: {self.control_target}°C (offset {self.control_offset:+g}°C)",
-                                  key="heat_pump_target", value=self.control_target)
+            self.activity.publish(f"Heat pump setpoint requested: {target}°C (offset {offset:+g}°C)",
+                                  key="heat_pump_target", value=(target, offset))
         self.refresh()
 
     async def async_stop_control(self):

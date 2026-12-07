@@ -174,7 +174,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 errors["water_sensor"] = "invalid_sensor"
             if error := validate_circulation(candidate):
                 errors["base"] = error
-            controller = getattr(self.config_entry.runtime_data, "circulation", None)
+            controller = getattr(getattr(self.config_entry, "runtime_data", None), "circulation", None)
             if (controller and controller.snapshot is not None
                     and set(candidate["pumps"]) != set(current["pumps"])):
                 errors["pumps"] = "circulation_snapshot_pending"

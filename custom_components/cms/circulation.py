@@ -23,11 +23,13 @@ class CirculationController:
         self.settings = settings_from(runtime.entry.options)
         self.store = Store(self.hass, 1, f"cms.{runtime.entry.entry_id}.circulation")
         self.snapshot = None
+        self.snapshot_pumps = None
         self.storage_error = False
         self.blockers = dict.fromkeys(BLOCKERS)
         self.allowed = None
         self.status = "initializing"
         self.error = None
+        self._reported_error = False
         self.water = None
         self._cold = None
         self._clear_since = None
@@ -52,7 +54,15 @@ class CirculationController:
                     )
                 ):
                     raise ValueError("Invalid circulation snapshot")
+                managed = stored.get("pumps")
+                if saved is not None and (
+                    not isinstance(managed, list) or any(
+                        not isinstance(pump, str) or not pump.startswith("switch.") for pump in managed
+                    ) or not set(saved).issubset(managed)
+                ):
+                    raise ValueError("Invalid circulation snapshot pump configuration")
                 self.snapshot = saved
+                self.snapshot_pumps = managed if saved is not None else None
         except Exception as err:
             self.storage_error = True
             self.error = str(err)
@@ -129,8 +139,10 @@ class CirculationController:
                 key="circulation_decision", value=(tuple(active), tuple(unknown)))
 
     async def _save(self, snapshot):
-        await self.store.async_save({"snapshot": snapshot})
+        managed = list(self.settings["pumps"]) if snapshot is not None else None
+        await self.store.async_save({"snapshot": snapshot, "pumps": managed})
         self.snapshot = snapshot
+        self.snapshot_pumps = managed
 
     async def _command(self, pumps, desired):
         # Only send commands to entities whose current state is known and different.
@@ -164,8 +176,10 @@ class CirculationController:
                 self.status = "disabled_snapshot_pending" if self.snapshot is not None else "monitor_only"
                 return
             pumps = self.settings["pumps"]
-            if self.snapshot is not None and not set(self.snapshot).issubset(pumps):
+            if self.snapshot is not None and set(self.snapshot_pumps) != set(pumps):
                 self.status = "snapshot_configuration_mismatch"
+                self.error = "Configured pumps differ from the saved suspension; manual review required"
+                self.runtime.activity.publish(self.error, key="snapshot_mismatch", value=True)
                 return
             if self.allowed is False:
                 if self.snapshot is None:
@@ -205,12 +219,14 @@ class CirculationController:
             self.error = str(err)
             self.status = "error"
             _LOGGER.warning("CMS circulation reconciliation failed: %s", err)
+            self._reported_error = True
             self.runtime.activity.publish(f"Circulation control failed: {err}",
                                           key="circulation_error", value=str(err))
         finally:
-            if self.error is None:
+            if self.error is None and self._reported_error:
                 self.runtime.activity.publish("Circulation controller error cleared",
-                    key="circulation_error", value=None) if self.runtime.activity._last.get("circulation_error") is not None else None
+                                              key="circulation_error", value=None)
+                self._reported_error = False
             for listener in tuple(self.listeners):
                 try:
                     listener()
