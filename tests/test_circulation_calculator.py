@@ -42,3 +42,31 @@ class CirculationCalculatorTests(unittest.TestCase):
             {"marker": 0, "left": 0, "width": 0},
             {"marker": 100, "left": 100, "width": 0},
         ])
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required")
+    def test_stateful_hysteresis_and_independent_recovery(self):
+        html = TOOL.read_text(encoding="utf-8")
+        script = re.search(r'<script id="calculator-model">([\s\S]*?)</script>', html).group(1)
+        cases = """
+let blocked=false;
+const sequence=[31.5,27,26,27,28.5,29,27].map(w=>blocked=hysteresis(blocked,w,26,29));
+const c={coldEnabled:true,lowEnabled:false,cold:26,low:30,restart:31,margin:1,local:26,feed:30,reduced:false,defrost:false,dhw:false};
+const phases=[];
+let phase="running";
+function step(overrides={},complete=false){
+  Object.assign(c,overrides);
+  phase=independentDecision(phase,c,complete).phase;
+  phases.push(phase);
+}
+step();step({local:28});step({feed:31});step({local:28});step({local:31},true);
+step({dhw:true,feed:54});step();step({dhw:false,feed:30});step({feed:32});step({local:26},true);
+const low={...c,lowEnabled:true,reduced:true,local:29,feed:31};
+console.log(JSON.stringify({sequence,phases,lowAt:independentDecision("suspended",low).phase,lowAbove:independentDecision("suspended",{...low,feed:31.5}).phase}));
+"""
+        result = subprocess.run(["node", "-e", script + cases], text=True, capture_output=True, check=True)
+        self.assertEqual(json.loads(result.stdout), {
+            "sequence": [False, False, True, True, True, False, False],
+            "phases": ["suspended", "suspended", "trial", "trial", "running",
+                       "suspended", "suspended", "suspended", "trial", "suspended"],
+            "lowAt": "suspended", "lowAbove": "trial",
+        })

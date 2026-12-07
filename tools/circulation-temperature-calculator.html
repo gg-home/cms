@@ -7,55 +7,62 @@
 <style>
 :root{color-scheme:light dark;--accent:#e58b39;--muted:light-dark(#596579,#aeb9c7);--line:light-dark(#d4dce4,#404b5c);--panel:light-dark(#fff,#202833);--bg:light-dark(#f3f6fa,#141a22);--track:light-dark(#e5e9ef,#3b4656);--cold:#b91c1c;--low:#a16207;--restart:#15803d}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:CanvasText}main{max-width:760px;margin:auto;padding:24px}h1{font-size:1.65rem;margin:0}h2{font-size:1.1rem;margin:0 0 12px}p{margin:8px 0}.muted,small{color:var(--muted)}.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:18px;margin-top:16px}.control{margin:16px 0}.control label{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:600}output{font-variant-numeric:tabular-nums;white-space:nowrap}input[type=range]{width:100%;accent-color:var(--accent)}button{font:inherit;border:1px solid var(--line);padding:9px 14px;border-radius:8px;background:var(--panel);color:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.graph{margin:22px 0 30px}.graph-title{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600}.track{position:relative;height:24px;background:var(--track);border-radius:5px;margin:12px 0 4px;overflow:visible}.region{position:absolute;top:0;height:100%;border-radius:4px}.cold{background:var(--cold)}.low{background:var(--low)}.restart{background:var(--restart)}.marker{position:absolute;top:-5px;height:34px;width:2px;background:CanvasText;transform:translateX(-1px)}.ticks{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}.zone{font-size:.9rem;margin-top:8px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}footer{margin-top:16px;font-size:.85rem;color:var(--muted)}@media(max-width:650px){main{padding:14px}.panel{padding:14px}}
+
+[hidden]{display:none!important}.mode{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.mode button[aria-pressed=true]{border:2px solid var(--accent);font-weight:700}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.check{display:block;margin:10px 0}.status{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}.status h2{font-size:1.55rem;margin:0}.status[data-blocked=true] h2{color:light-dark(#b91c1c,#fca5a5)}.status[data-blocked=false] h2{color:light-dark(#15803d,#86efac)}.middle{background:var(--low)}.presets{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.control{margin:14px 0}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.85rem}.swatch{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}.graph{margin:20px 0}.marker{z-index:2}.settings{border:0;padding:0;margin:0;min-width:0}.settings legend{font-weight:700} @media(max-width:650px){.grid{grid-template-columns:1fr;gap:0}}
 </style>
 </head>
 <body>
 <main>
 <h1>CMS Circulation Temperature Calculator</h1>
-<p class="muted">The three most important temperature settings. Explore the independent circulation circuit thresholds using the exact names shown in CMS.</p>
-<section class="panel" aria-labelledby="settings-heading">
-<div class="toolbar"><h2 id="settings-heading">Temperature settings</h2><button id="reset" type="button">Reset example</button></div>
-<div class="control">
-<label for="cold">Cold water stop temperature <output id="coldValue" for="cold">26°C</output></label>
-<input id="cold" type="range" min="20" max="35" step="1" value="26" aria-describedby="coldHelp">
-<small id="coldHelp">Stop at or below this circuit water temperature, regardless of demand, when Cold water protection is enabled.</small>
+<p class="muted">Change the water temperature and watch the circulation decision respond. The simulator remembers whether circulation was previously blocked.</p>
+<div class="mode" aria-label="Simulation mode">
+<button type="button" id="legacyMode" aria-pressed="true">Cold water protection simulator</button>
+<button type="button" id="independentMode" aria-pressed="false">Independent circuit simulator</button>
 </div>
-<div class="control">
-<label for="low">Low demand stop temperature <output id="lowValue" for="low">30°C</output></label>
-<input id="low" type="range" min="20" max="35" step="1" value="30" aria-describedby="lowHelp">
-<small id="lowHelp">Stop at or below this circuit water temperature when Low demand protection is enabled and CMS requests reduced heating with an acknowledged setpoint.</small>
+<section class="panel" id="legacyPanel" aria-labelledby="legacy-heading">
+<div class="toolbar"><h2 id="legacy-heading">Cold water protection simulator</h2><button type="button" id="legacyReset">Reset</button></div>
+<p class="muted">The original single-sensor hysteresis example, matching CMS legacy shared cold water protection. The independent circuit mode uses separate stop and restart sensors.</p>
+<div class="grid">
+<div class="control"><label for="legacyStop">Cold water stop temperature <output id="legacyStopValue" for="legacyStop">26°C</output></label><input id="legacyStop" type="range" min="20" max="35" step="0.5" value="26"></div>
+<div class="control"><label for="legacyRestart">Cold water restart temperature <output id="legacyRestartValue" for="legacyRestart">29°C</output></label><input id="legacyRestart" type="range" min="20.5" max="40" step="0.5" value="29"></div>
 </div>
-<div class="control">
-<label for="restart">Restart feed temperature <output id="restartValue" for="restart">31°C</output></label>
-<input id="restart" type="range" min="25" max="40" step="1" value="31" aria-describedby="restartHelp">
-<small id="restartHelp">Minimum heat source feed temperature for restarting a suspended pump. Meeting this threshold alone does not authorize restart.</small>
+<p class="muted">Separate stop and restart thresholds provide hysteresis, preventing repeated switching around one temperature.</p>
+<div class="control"><label for="legacyWater">Current water temperature <output id="legacyWaterValue" for="legacyWater">31.5°C</output></label><input id="legacyWater" type="range" min="20" max="40" step="0.5" value="31.5"></div>
+<div class="presets"><button type="button" data-legacy="stop">Cool to stop temperature</button><button type="button" data-legacy="middle">Between thresholds</button><button type="button" data-legacy="restart">Warm to restart temperature</button></div>
+<div class="graph" id="legacyGraph">
+<div class="track" aria-hidden="true"><div class="region cold"></div><div class="region middle"></div><div class="region restart"></div><div class="marker"></div></div>
+<div class="ticks" aria-hidden="true"><span>20°C</span><span>25°C</span><span>30°C</span><span>35°C</span><span>40°C</span></div>
+<div class="legend"><span><i class="swatch cold"></i>Blocked</span><span><i class="swatch middle"></i>Keep previous state</span><span><i class="swatch restart"></i>Permitted</span></div>
 </div>
+<div class="status" id="legacyStatus" data-blocked="false" aria-live="polite"><h2 id="legacyDecision">Circulation permitted</h2><p id="legacyReason">Circulation continues until water drops to 26°C.</p></div>
+<small>Assumes Cold water protection is enabled and no other blocker is active. Restart delay and hardware response are not simulated.</small>
 </section>
-<section class="panel" aria-labelledby="graph-heading">
-<h2 id="graph-heading">Temperature thresholds</h2>
-<div class="graph" id="coldGraph">
-<div class="graph-title"><span>Cold water protection</span><small>Circuit water temperature</small></div>
-<div class="track" aria-hidden="true"><div class="region cold"></div><div class="marker"></div></div>
-<div class="ticks" aria-hidden="true"><span>20°C</span><span>25°C</span><span>30°C</span><span>35°C</span><span>40°C</span></div>
-<p class="zone" id="coldZone" aria-live="polite">STOP at or below 26°C.</p>
-</div>
-<div class="graph" id="lowGraph">
-<div class="graph-title"><span>Low demand protection</span><small>Circuit water temperature</small></div>
-<div class="track" aria-hidden="true"><div class="region low"></div><div class="marker"></div></div>
-<div class="ticks" aria-hidden="true"><span>20°C</span><span>25°C</span><span>30°C</span><span>35°C</span><span>40°C</span></div>
-<p class="zone" id="lowZone" aria-live="polite">STOP at or below 30°C during acknowledged reduced heating.</p>
-</div>
-<div class="graph" id="restartGraph">
-<div class="graph-title"><span>Restart</span><small>Heat source feed temperature</small></div>
-<div class="track" aria-hidden="true"><div class="region restart"></div><div class="marker"></div></div>
-<div class="ticks" aria-hidden="true"><span>20°C</span><span>25°C</span><span>30°C</span><span>35°C</span><span>40°C</span></div>
-<p class="zone" id="restartZone" aria-live="polite">RESTART FEED THRESHOLD MET at or above 31°C.</p>
-</div>
-<p id="validation" role="status" hidden></p>
-<p class="muted">The first two graphs use the Circuit water temperature sensor. The third uses the Heat source feed temperature sensor. The graphs do not imply that these two readings are identical.</p>
-<p class="muted">Restart additionally depends on Feed-to-circuit temperature drop, Defrost protection, DHW protection, Post-DHW delay, Restart delay and the saved pump state. Stabilization time and Retry delay govern recovery trials. These are threshold illustrations, not a complete circulation controller simulation.</p>
+<section class="panel" id="independentPanel" aria-labelledby="independent-heading" hidden>
+<div class="toolbar"><h2 id="independent-heading">Independent circuit simulator</h2><button type="button" id="independentReset">Reset</button></div>
+<p class="muted">This is the current independent circuit design: stop using the Circuit water temperature sensor and qualify restart using the Heat source feed temperature sensor.</p>
+<fieldset class="settings"><legend>Configuration</legend>
+<label class="check"><input id="coldEnabled" type="checkbox" checked> Enable cold water protection</label>
+<div class="control"><label for="cold">Cold water stop temperature <output id="coldValue" for="cold">26°C</output></label><input id="cold" type="range" min="20" max="35" step="0.5" value="26"></div>
+<label class="check"><input id="lowEnabled" type="checkbox"> Enable low demand protection</label>
+<div class="control"><label for="low">Low demand stop temperature <output id="lowValue" for="low">30°C</output></label><input id="low" type="range" min="20" max="35" step="0.5" value="30"></div>
+<div class="grid">
+<div class="control"><label for="restart">Restart feed temperature <output id="restartValue" for="restart">31°C</output></label><input id="restart" type="range" min="25" max="40" step="0.5" value="31"></div>
+<div class="control"><label for="margin">Feed-to-circuit temperature drop <output id="marginValue" for="margin">1°C</output></label><input id="margin" type="range" min="0" max="5" step="0.5" value="1"></div>
+</div></fieldset>
+<fieldset class="settings"><legend>Simulated measurements and conditions</legend>
+<div class="control"><label for="local">Circuit water temperature sensor <output id="localValue" for="local">31.5°C</output></label><input id="local" type="range" min="18" max="40" step="0.5" value="31.5"></div>
+<div class="control"><label for="feed">Heat source feed temperature sensor <output id="feedValue" for="feed">32.5°C</output></label><input id="feed" type="range" min="18" max="60" step="0.5" value="32.5"></div>
+<label class="check"><input id="reduced" type="checkbox"> CMS reduced heating request acknowledged</label>
+<label class="check"><input id="defrost" type="checkbox"> Defrost active</label>
+<label class="check"><input id="dhw" type="checkbox"> DHW active</label>
+</fieldset>
+<div class="graph" id="localGraph"><div class="graph-title"><span>Stop decision</span><small>Circuit water temperature</small></div><div class="track" aria-hidden="true"><div class="region cold"></div><div class="region restart"></div><div class="marker"></div></div><div class="ticks"><span>18°C</span><span>29°C</span><span>40°C</span></div><p id="localZone" class="zone"></p></div>
+<div class="graph" id="feedGraph"><div class="graph-title"><span>Restart decision</span><small>Heat source feed temperature</small></div><div class="track" aria-hidden="true"><div class="region cold"></div><div class="region restart"></div><div class="marker"></div></div><div class="ticks"><span>18°C</span><span>39°C</span><span>60°C</span></div><p id="feedZone" class="zone"></p></div>
+<div class="status" id="independentStatus" aria-live="polite"><h2 id="independentDecision"></h2><p id="independentReason"></p></div>
+<div class="presets"><button id="completeTrial" type="button" disabled>Complete stabilization trial</button></div>
+<small>Assumes an initially running pump, valid sensor readings, an enabled controller and a configured feed sensor. Restart delay, Post-DHW delay and Retry delay are not timed; the button manually completes Stabilization time. This is a decision simulator, not the complete controller or a physical model. Adjust the circuit reading to represent water reaching the rooms before completing a trial.</small>
 </section>
-<footer>CMS • Offline visualization only • No connection to Home Assistant • Example values are not calibrated for any installation.</footer>
+<footer>CMS • Offline simulation only • No connection to Home Assistant • Values are illustrative, not calibrated.</footer>
 </main>
 <script id="calculator-model">
 "use strict";
@@ -63,35 +70,103 @@ function thresholdRegion(value, restart) {
   const marker = (value - 20) * 5;
   return {marker, left: restart ? marker : 0, width: restart ? 100 - marker : marker};
 }
+function hysteresis(blocked, water, stop, restart) {
+  return water <= stop ? true : water >= restart ? false : blocked;
+}
+function stopThreshold(c) {
+  const thresholds = [];
+  if (c.coldEnabled) thresholds.push(c.cold);
+  if (c.lowEnabled && c.reduced) thresholds.push(c.low);
+  return thresholds.length ? Math.max(...thresholds) : null;
+}
+function recoveryThreshold(c) {
+  const minimum = Math.max(c.restart, c.coldEnabled ? c.cold + c.margin : -Infinity);
+  const residual = c.lowEnabled && c.reduced ? c.low + c.margin : -Infinity;
+  return {value: Math.max(minimum, residual), strict: residual >= minimum};
+}
+function independentDecision(phase, c, complete = false) {
+  if (c.coldEnabled && c.restart <= c.cold) return {phase, title:"Invalid configuration", reason:"Restart feed temperature must exceed Cold water stop temperature."};
+  if (c.defrost || c.dhw) return {phase:"suspended", title:"Circulation blocked", reason:[c.defrost?"Defrost protection":null,c.dhw?"DHW protection":null].filter(Boolean).join(" and ") + " active."};
+  const stop = stopThreshold(c);
+  const tooCold = stop !== null && c.local <= stop;
+  const recovery = recoveryThreshold(c);
+  const eligible = recovery.strict ? c.feed > recovery.value : c.feed >= recovery.value;
+  const wait = "Waiting for heat source feed " + (recovery.strict ? "above " : "at or above ") + recovery.value + "°C.";
+  if (phase === "running") {
+    return tooCold ? {phase:"suspended", title:"Circulation blocked", reason:"Circuit water reached " + stop + "°C or below."}
+      : {phase:"running", title:"Circulation permitted", reason:stop === null ? "No local temperature stop condition is active." : "Circulation continues until circuit water drops to " + stop + "°C."};
+  }
+  if (phase === "suspended") {
+    if (!eligible) return {phase:"suspended",title:"Circulation blocked",reason:wait};
+    if (!c.coldEnabled && !c.lowEnabled) return {phase:"running",title:"Circulation permitted",reason:"Restart temperature reached; no local temperature protection requires stabilization."};
+    return {phase:"trial",title:"Recovery trial",reason:"Feed is warm enough. Allow water to reach the rooms, then complete stabilization."};
+  }
+  // Match the early feed-abort checks during a recovery trial, not the higher restart threshold.
+  if ((c.coldEnabled && c.feed <= c.cold+c.margin) ||
+      (c.lowEnabled && c.reduced && c.feed <= c.low+c.margin)) {
+    return {phase:"suspended",title:"Circulation blocked",reason:"Feed became too cold during recovery. A retry delay would apply."};
+  }
+  if (!complete) return {phase:"trial",title:"Recovery trial",reason:"Adjust the circuit water temperature to reflect arriving warm water, then complete stabilization."};
+  return tooCold ? {phase:"suspended",title:"Recovery failed",reason:"Circuit water is still too cold. A retry delay would apply."}
+    : {phase:"running",title:"Circulation permitted",reason:"Circuit water recovered successfully."};
+}
 </script>
 <script>
 "use strict";
-const ids = ["cold", "low", "restart"];
-function render() {
-  const values = Object.fromEntries(ids.map(id => [id, Number(document.getElementById(id).value)]));
-  for (const id of ids) {
-    const value = values[id];
-    document.getElementById(id + "Value").textContent = value + "°C";
-    const graph = document.getElementById(id + "Graph");
-    const geometry = thresholdRegion(value, id === "restart");
-    const region = graph.querySelector(".region");
-    region.style.left = geometry.left + "%";
-    region.style.width = geometry.width + "%";
-    graph.querySelector(".marker").style.left = geometry.marker + "%";
-  }
-  document.getElementById("coldZone").textContent = "STOP at or below " + values.cold + "°C.";
-  document.getElementById("lowZone").textContent = "STOP at or below " + values.low + "°C during acknowledged reduced heating.";
-  document.getElementById("restartZone").textContent = "RESTART FEED THRESHOLD MET at or above " + values.restart + "°C.";
-  const warning = document.getElementById("validation");
-  warning.hidden = values.restart > values.cold;
-  warning.textContent = "If Cold water protection is enabled, CMS requires Restart feed temperature to exceed Cold water stop temperature. Adjust these values before configuring CMS.";
+const $=id=>document.getElementById(id);
+const read=id=>Number($(id).value);
+const check=id=>$(id).checked;
+const set=(id,value)=>{$(id).textContent=value;};
+const pct=(value,min,max)=>Math.max(0,Math.min(100,(value-min)/(max-min)*100));
+function region(graph, selector, start, end){
+  const element=$(graph).querySelector(selector);
+  element.style.left=start+"%";element.style.width=Math.max(0,end-start)+"%";
 }
-for (const id of ids) document.getElementById(id).addEventListener("input", render);
-document.getElementById("reset").addEventListener("click", () => {
-  for (const id of ids) document.getElementById(id).value = document.getElementById(id).defaultValue;
-  render();
-});
-render();
+function marker(graph,value){$(graph).querySelector(".marker").style.left=value+"%";}
+function valueLabels(ids){for(const id of ids)set(id+"Value",read(id)+"°C");}
+function status(prefix, result){
+  set(prefix+"Decision",result.title);set(prefix+"Reason",result.reason);
+  $(prefix+"Status").dataset.blocked=String(result.phase==="suspended"||result.title==="Invalid configuration");
+}
+let blocked=false,phase="running";
+function renderLegacy(changed){
+  if(changed==="legacyStop" && read("legacyStop")>=read("legacyRestart"))$("legacyRestart").value=read("legacyStop")+0.5;
+  if(changed==="legacyRestart" && read("legacyRestart")<=read("legacyStop"))$("legacyStop").value=read("legacyRestart")-0.5;
+  const stop=read("legacyStop"),restart=read("legacyRestart"),water=read("legacyWater");
+  blocked=hysteresis(blocked,water,stop,restart);
+  valueLabels(["legacyStop","legacyRestart","legacyWater"]);
+  const a=pct(stop,20,40),b=pct(restart,20,40);
+  region("legacyGraph",".cold",0,a);region("legacyGraph",".middle",a,b);region("legacyGraph",".restart",b,100);
+  marker("legacyGraph",pct(water,20,40));
+  status("legacy",{phase:blocked?"suspended":"running",title:blocked?"Circulation blocked":"Circulation permitted",reason:blocked?"Waiting for water to reach "+restart+"°C.":"Circulation continues until water drops to "+stop+"°C."});
+}
+const independentNumbers=["cold","low","restart","margin","local","feed"];
+const independentChecks=["coldEnabled","lowEnabled","reduced","defrost","dhw"];
+function renderIndependent(complete=false){
+  const c=Object.assign(Object.fromEntries(independentNumbers.map(id=>[id,read(id)])),Object.fromEntries(independentChecks.map(id=>[id,check(id)])));
+  valueLabels(independentNumbers);
+  const stop=stopThreshold(c),recovery=recoveryThreshold(c);
+  const a=stop===null?0:pct(stop,18,40),b=pct(recovery.value,18,60);
+  region("localGraph",".cold",0,a);region("localGraph",".restart",a,100);marker("localGraph",pct(c.local,18,40));
+  region("feedGraph",".cold",0,b);region("feedGraph",".restart",b,100);marker("feedGraph",pct(c.feed,18,60));
+  set("localZone",stop===null?"No local temperature protection active.":"Stop at or below "+stop+"°C.");
+  set("feedZone","Feed requirement: "+(recovery.strict?"above ":"at or above ")+recovery.value+"°C. Global protections still take precedence.");
+  const result=independentDecision(phase,c,complete);
+  phase=result.phase;status("independent",result);
+  $("completeTrial").disabled=phase!=="trial"||result.title==="Invalid configuration";
+}
+for(const id of ["legacyStop","legacyRestart","legacyWater"])$(id).addEventListener("input",()=>renderLegacy(id));
+document.querySelectorAll("[data-legacy]").forEach(button=>button.addEventListener("click",()=>{
+  const values={stop:read("legacyStop"),middle:Math.round((read("legacyStop")+read("legacyRestart")))/2,restart:read("legacyRestart")};
+  $("legacyWater").value=values[button.dataset.legacy];renderLegacy();
+}));
+$("legacyReset").addEventListener("click",()=>{for(const id of ["legacyStop","legacyRestart","legacyWater"])$(id).value=$(id).defaultValue;blocked=false;renderLegacy();});
+for(const id of [...independentNumbers,...independentChecks])$(id).addEventListener("input",()=>renderIndependent());
+$("completeTrial").addEventListener("click",()=>renderIndependent(true));
+$("independentReset").addEventListener("click",()=>{for(const id of independentNumbers)$(id).value=$(id).defaultValue;for(const id of independentChecks)$(id).checked=$(id).defaultChecked;phase="running";renderIndependent();});
+function mode(independent){$("legacyPanel").hidden=independent;$("independentPanel").hidden=!independent;$("legacyMode").setAttribute("aria-pressed",String(!independent));$("independentMode").setAttribute("aria-pressed",String(independent));}
+$("legacyMode").addEventListener("click",()=>mode(false));$("independentMode").addEventListener("click",()=>mode(true));
+renderLegacy();renderIndependent();
 </script>
 </body>
 </html>

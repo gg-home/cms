@@ -144,7 +144,7 @@ Defrost protection and DHW protection apply to every configured pump. Shared rec
 
 ### Configure individual circulation circuits
 
-Open the standalone [Circulation temperature calculator](tools/circulation-temperature-calculator.html) in a browser to explore **Cold water stop temperature**, **Low demand stop temperature** and **Restart feed temperature**. It is an offline threshold visualization and does not control Home Assistant.
+Open the standalone [Circulation temperature calculator](tools/circulation-temperature-calculator.html) in a browser to explore **Cold water stop temperature**, **Low demand stop temperature** and **Restart feed temperature**. It includes the original single-sensor Cold water protection simulator (with retained hysteresis state) and an Independent circuit simulator with separate water/feed readings, low demand, defrost/DHW and a manually completed recovery trial. It illustrates the decision logic without simulating real timers or hardware and does not control Home Assistant.
 
 Select a Circulation pump, then open Configure circulation circuit. Saving the first circuit activates independent circuit control. Existing installations that do not opt in retain the previous shared behavior. Existing pumps, thresholds, sensors and protection flags are imported as editable starting values. Review every Circuit water temperature sensor and threshold before enabling control.
 
