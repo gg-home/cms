@@ -17,6 +17,7 @@
 <p class="muted">Change the water temperature and watch the circulation decision respond. The simulator remembers whether circulation was previously blocked.</p>
 <div class="mode" aria-label="Simulation mode">
 <button type="button" id="legacyMode" aria-pressed="true">Cold water protection simulator</button>
+<button type="button" id="lowDemandMode" aria-pressed="false">Low demand protection simulator</button>
 <button type="button" id="independentMode" aria-pressed="false">Independent circuit simulator</button>
 </div>
 <section class="panel" id="legacyPanel" aria-labelledby="legacy-heading">
@@ -36,6 +37,23 @@
 </div>
 <div class="status" id="legacyStatus" data-blocked="false" aria-live="polite"><h2 id="legacyDecision">Circulation permitted</h2><p id="legacyReason">Circulation continues until water drops to 26°C.</p></div>
 <small>Assumes Cold water protection is enabled and no other blocker is active. Restart delay and hardware response are not simulated.</small>
+</section>
+<section class="panel" id="lowDemandPanel" aria-labelledby="demand-heading" hidden>
+<div class="toolbar"><h2 id="demand-heading">Low demand protection simulator</h2><button type="button" id="demandReset">Reset</button></div>
+<p class="muted">Explore the stop decision of Low demand protection alone. Cold water protection, defrost, DHW and restart conditions are not included here.</p>
+<label class="check"><input id="demandProtection" type="checkbox" checked> Enable low demand protection</label>
+<label class="check"><input id="heatControl" type="checkbox" checked> Automatically adjust heat pump setpoint</label>
+<div class="grid">
+<div class="control"><label for="demandCutoff">Stop heat request at or below <output id="demandCutoffValue" for="demandCutoff">5%</output></label><input id="demandCutoff" type="range" min="0" max="24" step="1" value="5"><small>Configured in Heat pump control.</small></div>
+<div class="control"><label for="houseDemand">Overall heating demand <output id="houseDemandValue" for="houseDemand">3%</output></label><input id="houseDemand" type="range" min="0" max="100" step="1" value="3"><small>At or below the configured demand cutoff, CMS requests a −1°C thermostat offset.</small></div>
+</div>
+<label class="check"><input id="acknowledged" type="checkbox" checked> Thermostat setpoint acknowledged (in sync)</label>
+<div class="control"><label for="demandStop">Low demand stop temperature <output id="demandStopValue" for="demandStop">30°C</output></label><input id="demandStop" type="range" min="20" max="40" step="0.5" value="30"></div>
+<div class="control"><label for="demandWater">Circuit water temperature sensor <output id="demandWaterValue" for="demandWater">32°C</output></label><input id="demandWater" type="range" min="20" max="40" step="0.5" value="32"></div>
+<div class="presets"><button type="button" id="normalDemand">Normal heating example</button><button type="button" id="reducedDemand">Reduced heating example</button><button type="button" id="coolDemand">Cool to stop temperature</button></div>
+<div class="graph" id="demandGraph"><div class="graph-title"><span>Low demand protection</span><small id="demandRequest"></small></div><div class="track" aria-hidden="true"><div class="region cold"></div><div class="region restart"></div><div class="marker"></div></div><div class="ticks" aria-hidden="true"><span>20°C</span><span>25°C</span><span>30°C</span><span>35°C</span><span>40°C</span></div><p id="demandZone" class="zone"></p></div>
+<div class="status" id="demandStatus" aria-live="polite"><h2 id="demandDecision"></h2><p id="demandReason"></p></div>
+<small>This simulator shows whether Low demand protection blocks circulation, not whether a previously suspended pump will actually restart. Use Independent circuit simulator to explore Restart feed temperature, Feed-to-circuit temperature drop and stabilization. CMS does not detect compressor operation through this rule.</small>
 </section>
 <section class="panel" id="independentPanel" aria-labelledby="independent-heading" hidden>
 <div class="toolbar"><h2 id="independent-heading">Independent circuit simulator</h2><button type="button" id="independentReset">Reset</button></div>
@@ -72,6 +90,14 @@ function thresholdRegion(value, restart) {
 }
 function hysteresis(blocked, water, stop, restart) {
   return water <= stop ? true : water >= restart ? false : blocked;
+}
+function lowDemandDecision(c) {
+  // Mirrors low_demand_blocker for a known demand and an in_sync/pending thermostat.
+  if (!c.enabled) return false;
+  if (!c.heatControl) return null;
+  if (c.demand > c.cutoff) return false;
+  if (!c.acknowledged) return null;
+  return c.water <= c.stop;
 }
 function stopThreshold(c) {
   const thresholds = [];
@@ -129,6 +155,33 @@ function status(prefix, result){
   $(prefix+"Status").dataset.blocked=String(result.phase==="suspended"||result.title==="Invalid configuration");
 }
 let blocked=false,phase="running";
+const demandNumbers=["demandCutoff","houseDemand","demandStop","demandWater"];
+const demandChecks=["demandProtection","heatControl","acknowledged"];
+function renderDemand(){
+  const c={enabled:check("demandProtection"),heatControl:check("heatControl"),
+    acknowledged:check("acknowledged"),demand:read("houseDemand"),
+    cutoff:read("demandCutoff"),water:read("demandWater"),stop:read("demandStop")};
+  for(const id of demandNumbers)set(id+"Value",read(id)+(id==="demandCutoff"||id==="houseDemand"?"%":"°C"));
+  const result=lowDemandDecision(c);
+  const reduced=c.demand<=c.cutoff;
+  const active=c.enabled&&c.heatControl&&reduced&&c.acknowledged;
+  const limit=active?pct(c.stop,20,40):0;
+  region("demandGraph",".cold",0,limit);
+  region("demandGraph",".restart",limit,100);
+  if(result===null){region("demandGraph",".restart",0,0);}
+  marker("demandGraph",pct(c.water,20,40));
+  set("demandRequest",reduced?"Reduced heating (−1°C request)":"Normal or boosted heating");
+  set("demandZone",active?"Stop at or below "+c.stop+"°C.":result===null?"Decision unavailable.":"No stop threshold applies from this protection.");
+  const title=result===true?"Circulation blocked":result===null?"Decision unavailable":"Circulation permitted by this rule";
+  const reason=!c.enabled?"Low demand protection is disabled.":!c.heatControl?"Heat pump control is disabled; this rule cannot establish a valid decision.":!reduced?"Overall heating demand is above Stop heat request at or below. Low demand stop temperature is ignored.":!c.acknowledged?"Waiting for thermostat setpoint acknowledgement. This rule cannot authorize restart.":result?"Reduced heating is acknowledged and circuit water is at or below "+c.stop+"°C.":"Continue using warm water until circuit water reaches "+c.stop+"°C.";
+  status("demand",{phase:result===true?"suspended":"running",title,reason});
+  if(result===null)$("demandStatus").removeAttribute("data-blocked");
+}
+for(const id of [...demandNumbers,...demandChecks])$(id).addEventListener("input",renderDemand);
+$("normalDemand").addEventListener("click",()=>{$("houseDemand").value=Math.min(100,read("demandCutoff")+15);renderDemand();});
+$("reducedDemand").addEventListener("click",()=>{$("houseDemand").value=Math.max(0,read("demandCutoff")-2);renderDemand();});
+$("coolDemand").addEventListener("click",()=>{$("demandWater").value=read("demandStop");renderDemand();});
+$("demandReset").addEventListener("click",()=>{for(const id of demandNumbers)$(id).value=$(id).defaultValue;for(const id of demandChecks)$(id).checked=$(id).defaultChecked;renderDemand();});
 function renderLegacy(changed){
   if(changed==="legacyStop" && read("legacyStop")>=read("legacyRestart"))$("legacyRestart").value=read("legacyStop")+0.5;
   if(changed==="legacyRestart" && read("legacyRestart")<=read("legacyStop"))$("legacyStop").value=read("legacyRestart")-0.5;
@@ -164,9 +217,16 @@ $("legacyReset").addEventListener("click",()=>{for(const id of ["legacyStop","le
 for(const id of [...independentNumbers,...independentChecks])$(id).addEventListener("input",()=>renderIndependent());
 $("completeTrial").addEventListener("click",()=>renderIndependent(true));
 $("independentReset").addEventListener("click",()=>{for(const id of independentNumbers)$(id).value=$(id).defaultValue;for(const id of independentChecks)$(id).checked=$(id).defaultChecked;phase="running";renderIndependent();});
-function mode(independent){$("legacyPanel").hidden=independent;$("independentPanel").hidden=!independent;$("legacyMode").setAttribute("aria-pressed",String(!independent));$("independentMode").setAttribute("aria-pressed",String(independent));}
-$("legacyMode").addEventListener("click",()=>mode(false));$("independentMode").addEventListener("click",()=>mode(true));
-renderLegacy();renderIndependent();
+function mode(selected){
+  for(const [name,panel] of [["legacy","legacyPanel"],["lowDemand","lowDemandPanel"],["independent","independentPanel"]]){
+    $(panel).hidden=name!==selected;
+    $(name+"Mode").setAttribute("aria-pressed",String(name===selected));
+  }
+}
+$("legacyMode").addEventListener("click",()=>mode("legacy"));
+$("lowDemandMode").addEventListener("click",()=>mode("lowDemand"));
+$("independentMode").addEventListener("click",()=>mode("independent"));
+renderLegacy();renderDemand();renderIndependent();
 </script>
 </body>
 </html>
