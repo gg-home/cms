@@ -11,6 +11,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN, uid
+from .activity import Activity
 from .demand_models import calculate_models
 from .control import settings_from, recommendation, validate
 
@@ -25,6 +26,7 @@ class Runtime:
         self.rooms = {r["key"]: dict(r) for r in entry.options.get("rooms", [])}
         self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.parameters")
         self.hub = settings_from(entry.options)
+        self.activity = Activity(hass)
         self.control_unsubscribe = None
         self.control_task = None
         self.control_error = None
@@ -93,8 +95,11 @@ class Runtime:
         except Exception as err:
             self.control_error = str(err)
             _LOGGER.warning("CMS thermostat setpoint request failed: %s", err)
+            self.activity.publish(f"Heat pump setpoint request failed: {err}", key="heat_pump_error", value=str(err))
         else:
             self.control_error = None
+            self.activity.publish(f"Heat pump setpoint requested: {self.control_target}°C (offset {self.control_offset:+g}°C)",
+                                  key="heat_pump_target", value=self.control_target)
         self.refresh()
 
     async def async_stop_control(self):

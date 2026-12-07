@@ -21,7 +21,8 @@
           "heat_pump_control": "Heat pump control",
           "add_room": "Add room",
           "edit_room": "Edit room",
-          "remove_room": "Remove room"
+          "remove_room": "Remove room",
+          "circulation_control": "Circulation control"
         },
         "description": "Choose what to configure. The heating demand model combines room demands into one percentage. Heat pump control translates that percentage into a thermostat setpoint. Room settings define the individual demands."
       },
@@ -101,6 +102,44 @@
           "use_third_step": "Enable to allow a maximum offset of +1.5°C. Disable to limit the boost to +1.0°C.",
           "boost_3_at": "At or above this demand, target = current temperature plus 1.5°C. Ignored when the third boost level is disabled."
         }
+      },
+      "circulation_control": {
+        "title": "Secondary circulation control",
+        "description": "Independent defrost, DHW, low-demand and cold-water blockers contribute to one circulation permission. CMS saves running pumps before suspension, stops all selected pumps, and restores only the saved pumps after every blocker clears. Unknown inputs prevent automatic restoration; known blockers still take precedence. Start in monitor mode. Verify independent primary flow and water volume, disable other pump writers, and validate thresholds. CMS will enforce OFF while blocked; manual OFF intent during suspension cannot be inferred.",
+        "data": {
+          "enabled": "Enable automatic secondary pump control",
+          "pumps": "Secondary circulation switches",
+          "defrost_sensor": "Defrost state entity",
+          "defrost_active": "Defrost active state",
+          "defrost_inactive": "Defrost inactive state",
+          "dhw_sensor": "DHW state entity",
+          "dhw_active": "DHW active state",
+          "dhw_inactive": "DHW inactive state",
+          "water_sensor": "Representative supply water temperature",
+          "cold_enabled": "Enable cold-water blocker",
+          "cold_stop": "Block at or below temperature",
+          "cold_resume": "Recover at or above temperature",
+          "low_demand_enabled": "Enable low-demand residual heat blocker",
+          "residual_stop": "Residual heat exhausted at or below",
+          "recovery_seconds": "All blockers clear for (seconds)"
+        },
+        "data_description": {
+          "enabled": "Off: monitor only, no pump commands. Disabling while suspended retains the snapshot; resolve manually or re-enable to restore when allowed.",
+          "pumps": "Only independently safe secondary pumps. Never select the heat pump primary circulation. Disable competing pump automations first.",
+          "defrost_sensor": "Optional original state sensor. Leave empty to omit this blocker.",
+          "defrost_active": "Exact raw active state in Developer Tools, case sensitive.",
+          "defrost_inactive": "Exact raw normal state. Other states are unknown.",
+          "dhw_sensor": "Optional actual DHW operating-state sensor; not a schedule.",
+          "dhw_active": "Exact raw state indicating DHW production.",
+          "dhw_inactive": "Exact raw non-DHW state.",
+          "water_sensor": "Must represent space-heating supply even while secondary pumps are stopped; do not use stagnant room water or DHW feed.",
+          "cold_enabled": "Use only after validating useful supply thresholds and restart behaviour.",
+          "cold_stop": "Water at or below this threshold blocks circulation. Illustrative default, validate first.",
+          "cold_resume": "Higher temperature required to clear cold-water blocker, including after a restart in the deadband.",
+          "low_demand_enabled": "Requires enabled CMS thermostat control and an upstream water sensor. Blocks only after the reduced setpoint is acknowledged and residual heat is exhausted.",
+          "residual_stop": "When CMS requests reduced heat, continue to use residual heat until this temperature.",
+          "recovery_seconds": "Continuous clear time before restoring the saved running pumps. Unknown or active blockers reset this timer."
+        }
       }
     },
     "error": {
@@ -120,7 +159,14 @@
       "invalid_thresholds": "Thresholds must be within 0–100% and strictly increase: stop < boost 1 < boost 2 < boost 3 (if enabled).",
       "invalid_sync_interval": "Enter a whole number from 1 to 60 minutes.",
       "missing_thermostat": "Select the separate heat pump thermostat before enabling control.",
-      "feedback_thermostat": "The separate heat pump thermostat cannot also be a CMS room target thermostat."
+      "feedback_thermostat": "The separate heat pump thermostat cannot also be a CMS room target thermostat.",
+      "invalid_pumps": "Select distinct secondary pump switches.",
+      "missing_circulation_configuration": "Select pumps and at least one blocker before enabling automatic control.",
+      "invalid_circulation_states": "Active and inactive states must be distinct, known raw states.",
+      "missing_water_sensor": "Select a representative water temperature sensor for temperature-based blockers.",
+      "invalid_circulation_thresholds": "Use valid Celsius thresholds with recovery above stop, and a whole number of seconds from 0 to 600.",
+      "invalid_circulation_source": "Select an existing original entity, not a CMS output.",
+      "circulation_snapshot_pending": "The pump list cannot change while a saved suspension is pending. Resolve the suspension first."
     }
   }
 }
