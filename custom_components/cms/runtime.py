@@ -11,6 +11,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN, uid
+from .activity import Activity
 from .demand_models import calculate_models
 from .control import settings_from, recommendation, validate
 
@@ -25,6 +26,7 @@ class Runtime:
         self.rooms = {r["key"]: dict(r) for r in entry.options.get("rooms", [])}
         self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.parameters")
         self.hub = settings_from(entry.options)
+        self.activity = Activity(hass)
         self.control_unsubscribe = None
         self.control_task = None
         self.control_error = None
@@ -85,16 +87,20 @@ class Runtime:
         self.refresh()
         if self.control_status != "pending":
             return
+        target, offset = self.control_target, self.control_offset
         try:
             async with asyncio.timeout(30):
                 await self.hass.services.async_call("climate", "set_temperature", {
-                    "entity_id": self.hub["thermostat"], "temperature": self.control_target,
+                    "entity_id": self.hub["thermostat"], "temperature": target,
                 }, blocking=True)
         except Exception as err:
             self.control_error = str(err)
             _LOGGER.warning("CMS thermostat setpoint request failed: %s", err)
+            self.activity.publish(f"Heat pump setpoint request failed: {err}", key="heat_pump_error", value=str(err))
         else:
             self.control_error = None
+            self.activity.publish(f"Heat pump setpoint requested: {target}°C (offset {offset:+g}°C)",
+                                  key="heat_pump_target", value=(target, offset))
         self.refresh()
 
     async def async_stop_control(self):

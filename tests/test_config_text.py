@@ -25,7 +25,7 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         for rooms in ([], [{"key": "room"}]):
             flow = SimpleNamespace(rooms=rooms, async_show_menu=lambda **kw: kw)
             result = await namespace["async_step_init"](flow)
-            expected = ["demand_model", "heat_pump_control", "add_room"]
+            expected = ["demand_model", "heat_pump_control", "circulation_control", "add_room"]
             if rooms:
                 expected.extend(["edit_room", "remove_room"])
             self.assertEqual(result["step_id"], "init")
@@ -44,6 +44,10 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
             "heat_pump_control": {"thermostat", "enabled", "stop_at", "boost_1_at",
                                   "boost_2_at", "use_third_step", "boost_3_at",
                                   "sync_interval_minutes"},
+            "circulation_control": {"enabled", "pumps", "defrost_sensor", "defrost_active",
+                                    "defrost_inactive", "dhw_sensor", "dhw_active", "dhw_inactive",
+                                    "water_sensor", "cold_enabled", "cold_stop", "cold_resume",
+                                    "low_demand_enabled", "residual_stop", "recovery_seconds"},
         }.items():
             with self.subTest(step=name):
                 step = self.steps[name]

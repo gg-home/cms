@@ -7,10 +7,11 @@ from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import DOMAIN, HUB_KEYS, hub_uid, uid
+from .const import DOMAIN, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID
 from .model import sensor_keys, parameter_keys
 from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
+from .circulation_policy import settings_from as circulation_settings, validate as validate_circulation
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
@@ -18,7 +19,8 @@ SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
 
 def conflicts(hass, rooms, entry_id=None):
     registry = er.async_get(hass)
-    expected = [("sensor", hub_uid(key)) for key in HUB_KEYS]
+    expected = [("sensor", hub_uid(key)) for key in HUB_KEYS] + [("sensor", ACTIVITY_ID)]
+    expected.extend(("binary_sensor", "cms_circulation_" + key) for key in CIRCULATION_KEYS)
     for room in rooms:
         expected.extend(("sensor", uid(room, key)) for key in sensor_keys(room))
         expected.extend(("number", uid(room, key)) for key in parameter_keys(room))
@@ -91,6 +93,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         options = {
             "demand_model": "Heating demand model",
             "heat_pump_control": "Heat pump control",
+            "circulation_control": "Circulation control",
             "add_room": "Add room",
         }
         if self.rooms:
@@ -151,6 +154,52 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         })
         suggested = {k: v for k,v in (hub if user_input is None else user_input).items() if v is not None}
         return self.async_show_form(step_id="heat_pump_control", data_schema=self.add_suggested_values_to_schema(schema, suggested), errors=errors)
+
+    async def async_step_circulation_control(self, user_input=None):
+        current = circulation_settings(self.config_entry.options)
+        errors = {}
+        sources = ("defrost_sensor", "dhw_sensor", "water_sensor")
+        if user_input is not None:
+            candidate = current | user_input | {k: user_input.get(k) or None for k in sources}
+            candidate["pumps"] = user_input.get("pumps", [])
+            registry = er.async_get(self.hass)
+            for key in sources + ("pumps",):
+                entities = candidate[key] if key == "pumps" else [candidate[key]]
+                for entity_id in filter(None, entities):
+                    item = registry.async_get(entity_id)
+                    if ((item and item.platform == DOMAIN) or entity_id.split(".", 1)[-1].startswith("cms_")
+                            or (not item and self.hass.states.get(entity_id) is None)):
+                        errors[key] = "invalid_circulation_source"
+            if candidate["water_sensor"] and source_error(self.hass, candidate["water_sensor"]):
+                errors["water_sensor"] = "invalid_sensor"
+            if error := validate_circulation(candidate):
+                errors["base"] = error
+            controller = getattr(getattr(self.config_entry, "runtime_data", None), "circulation", None)
+            if (controller and controller.snapshot is not None
+                    and set(candidate["pumps"]) != set(current["pumps"])):
+                errors["pumps"] = "circulation_snapshot_pending"
+            if not errors:
+                return self._save_options(circulation=candidate)
+        schema = {
+            vol.Required("enabled"): sel.BooleanSelector(),
+            vol.Optional("pumps"): sel.EntitySelector(sel.EntitySelectorConfig(domain="switch", multiple=True)),
+        }
+        for key in ("defrost", "dhw"):
+            schema[vol.Optional(key + "_sensor")] = sel.EntitySelector(
+                sel.EntitySelectorConfig(domain=["sensor", "binary_sensor"]))
+            for suffix in ("active", "inactive"):
+                schema[vol.Required(key + "_" + suffix)] = sel.TextSelector()
+        schema[vol.Optional("water_sensor")] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
+        schema[vol.Required("cold_enabled")] = sel.BooleanSelector()
+        schema[vol.Required("low_demand_enabled")] = sel.BooleanSelector()
+        for key in ("cold_stop", "cold_resume", "residual_stop"):
+            schema[vol.Required(key)] = sel.NumberSelector(sel.NumberSelectorConfig(
+                min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX))
+        schema[vol.Required("recovery_seconds")] = sel.NumberSelector(sel.NumberSelectorConfig(
+            min=0, max=600, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
+        suggested = {k: v for k, v in (current if user_input is None else user_input).items() if v is not None}
+        return self.async_show_form(step_id="circulation_control",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), suggested), errors=errors)
 
     async def async_step_add_room(self, user_input=None):
         errors = {}

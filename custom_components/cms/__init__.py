@@ -1,17 +1,22 @@
 """CMS config-entry lifecycle."""
 from homeassistant.helpers import entity_registry as er, device_registry as dr
 from homeassistant.helpers.storage import Store
-from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid
+from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID
 from .model import sensor_keys, parameter_keys
 from .runtime import Runtime
+from .circulation import CirculationController
 
 async def async_setup_entry(hass, entry):
     runtime = Runtime(hass, entry)
     await runtime.async_start()
+    runtime.circulation = CirculationController(runtime)
+    await runtime.circulation.async_load()
     entry.runtime_data = runtime
     entry.async_on_unload(runtime.stop)
     # Remove only obsolete entities owned by this entry; never touch entities owned by another integration.
-    expected = {hub_uid(key) for key in HUB_KEYS}
+    expected = {hub_uid(key) for key in HUB_KEYS} | {ACTIVITY_ID} | {
+        'cms_circulation_' + key for key in CIRCULATION_KEYS
+    }
     for room in runtime.rooms.values():
         expected.update(uid(room, key) for key in sensor_keys(room) + parameter_keys(room))
     registry = er.async_get(hass)
@@ -24,12 +29,15 @@ async def async_setup_entry(hass, entry):
             devices.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     runtime.start_control()
+    runtime.circulation.start()
     return True
 
 async def async_unload_entry(hass, entry):
+    await entry.runtime_data.circulation.async_stop()
     await entry.runtime_data.async_stop_control()
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         entry.runtime_data.start_control()
+        entry.runtime_data.circulation.start()
         return False
     # Wait for any in-flight parameter save before a subsequent reload.
     async with entry.runtime_data.lock:
@@ -38,3 +46,4 @@ async def async_unload_entry(hass, entry):
 
 async def async_remove_entry(hass, entry):
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.parameters").async_remove()
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.circulation").async_remove()

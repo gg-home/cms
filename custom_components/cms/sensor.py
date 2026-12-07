@@ -3,11 +3,12 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, Sen
 from homeassistant.const import UnitOfTemperature, PERCENTAGE
 from .entity import CMSEntity
 from .model import sensor_keys, ROLES
-from .const import HUB_KEYS
+from .const import HUB_KEYS, ACTIVITY_ID, DOMAIN
+from homeassistant.helpers.device_registry import DeviceInfo, DeviceEntryType
 
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
-    async_add_entities([CMSSensor(runtime, None, key) for key in HUB_KEYS] + [CMSSensor(runtime, room, key) for room in runtime.rooms.values() for key in sensor_keys(room)])
+    async_add_entities([ActivitySensor(runtime.activity)] + [CMSSensor(runtime, None, key) for key in HUB_KEYS] + [CMSSensor(runtime, room, key) for room in runtime.rooms.values() for key in sensor_keys(room)])
 
 class CMSSensor(CMSEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -93,3 +94,28 @@ class CMSSensor(CMSEntity, SensorEntity):
                 if room.get(k):
                     attrs[k + "_temperature"] = result[k + "_temperature"]
         return attrs
+
+class ActivitySensor(SensorEntity):
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_unique_id = ACTIVITY_ID
+    _attr_name = "Activity"
+    _attr_icon = "mdi:timeline-text"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "hub")}, name="CMS", manufacturer="CMS",
+                                   model="Climate Management System", entry_type=DeviceEntryType.SERVICE)
+    entity_id = "sensor." + ACTIVITY_ID
+
+    def __init__(self, activity):
+        self.activity = activity
+
+    @property
+    def native_value(self):
+        return (self.activity.latest or "Ready")[:255]
+
+    @property
+    def extra_state_attributes(self):
+        return {"recent_activities": self.activity.history}
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.activity.subscribe(self.async_write_ha_state))

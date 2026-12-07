@@ -2,7 +2,9 @@
 from .demand_models import MODELS
 
 DOMAIN = "cms"
-PLATFORMS = ["sensor", "number"]
+PLATFORMS = ["sensor", "number", "binary_sensor"]
+CIRCULATION_KEYS = ("allowed", "block_defrost", "block_dhw", "block_low_demand", "block_cold_water")
+ACTIVITY_ID = "cms_activity"
 GLOBAL_ID = "cms_heating_demand"
 HUB_KEYS = ("heating_demand", *(f"demand_{key}" for key in MODELS),
             "thermostat_offset", "thermostat_reference", "thermostat_target", "control_status")
