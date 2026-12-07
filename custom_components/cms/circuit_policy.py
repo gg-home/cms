@@ -23,7 +23,9 @@ def circuit_settings(settings, pump):
             "restart_feed": settings["cold_resume"] if settings["cold_enabled"] else 31.0,
             "recovery_seconds": settings["recovery_seconds"],
         }
-    return CIRCUIT_DEFAULTS | {"name": pump.split(".", 1)[-1]} | settings["circuits"].get(pump, {})
+    configured = settings.get("circuits")
+    saved = configured.get(pump, {}) if isinstance(configured, dict) else {}
+    return CIRCUIT_DEFAULTS | {"name": pump.split(".", 1)[-1]} | (saved if isinstance(saved, dict) else {})
 
 
 def independent_settings(settings):
@@ -39,7 +41,9 @@ def temperature_enabled(circuit):
 def validate_circuits(settings):
     if "circuits" not in settings:
         return None
-    if not isinstance(settings["circuits"], dict) or set(settings["circuits"]) != set(settings["pumps"]):
+    if (not isinstance(settings["circuits"], dict)
+            or set(settings["circuits"]) != set(settings["pumps"])
+            or any(not isinstance(value, dict) for value in settings["circuits"].values())):
         return "invalid_circuits"
     source = settings.get("recovery_sensor")
     if source and (not isinstance(source, str) or not source.startswith("sensor.")):

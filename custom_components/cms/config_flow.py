@@ -28,6 +28,22 @@ CIRCULATION_SECTIONS = {
 }
 
 
+CIRCUIT_SECTIONS = {
+    "local_cold": ("cold_enabled", "cold_stop"),
+    "local_low_demand": ("low_demand_enabled", "residual_stop"),
+    "local_recovery": ("restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"),
+}
+
+
+def _flatten_sections(user_input, sections):
+    """Flatten form sections without storing presentation keys."""
+    result = {key: value for key, value in user_input.items() if key not in sections}
+    for section_key, fields in sections.items():
+        values = user_input.get(section_key, {})
+        result.update({key: values[key] for key in fields if key in values})
+    return result
+
+
 def _flatten_circulation_form(user_input):
     """Translate presentation-only sections into the existing flat options."""
     result = {key: value for key, value in user_input.items() if key not in CIRCULATION_SECTIONS}
@@ -202,9 +218,10 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 for pump in candidate["pumps"]:
                     unique_id = circuit_uid(pump)
                     item = registry.async_get("binary_sensor." + unique_id)
-                    if item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
-                                     and item.unique_id == unique_id):
-                        errors["pumps"] = "entity_conflict"
+                    if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
+                                      and item.unique_id == unique_id))
+                            or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
+                        errors["pumps"] = "circuit_entity_conflict"
             if error := validate_circulation(candidate):
                 errors["base"] = error
             controller = getattr(getattr(self.config_entry, "runtime_data", None), "circulation", None)
@@ -287,6 +304,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         circuit = circuit_settings(current, pump)
         errors = {}
         if user_input is not None:
+            user_input = _flatten_sections(user_input, CIRCUIT_SECTIONS)
             circuit = circuit | user_input | {"water_sensor": user_input.get("water_sensor") or None}
             candidate = independent_settings(current)
             candidate["circuits"][pump] = circuit
@@ -298,8 +316,9 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             for managed in candidate["pumps"]:
                 unique_id = circuit_uid(managed)
                 item = registry.async_get("binary_sensor." + unique_id)
-                if item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
-                                 and item.unique_id == unique_id):
+                if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
+                                  and item.unique_id == unique_id))
+                        or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
                     errors["base"] = "circuit_entity_conflict"
             if not errors:
                 return self._save_options(circulation=candidate)
@@ -322,9 +341,21 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             schema[vol.Required(key)] = sel.NumberSelector(sel.NumberSelectorConfig(
                 min=lo, max=hi, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
         suggested = {k: v for k, v in circuit.items() if v is not None}
+        by_field = {field.schema: (field, validator) for field, validator in schema.items()}
+        form = dict(self.add_suggested_values_to_schema(
+            vol.Schema(dict(by_field[key] for key in ("name", "water_sensor"))), suggested).schema)
+        collapsed = {"local_cold": not circuit["cold_enabled"],
+                     "local_low_demand": not circuit["low_demand_enabled"], "local_recovery": False}
+        for group, fields in CIRCUIT_SECTIONS.items():
+            group_schema = vol.Schema(dict(by_field[key] for key in fields))
+            group_errors = [errors.pop(key) for key in fields if key in errors]
+            if group_errors:
+                errors[group] = group_errors[0]
+            form[vol.Required(group)] = section(
+                self.add_suggested_values_to_schema(group_schema, suggested),
+                {"collapsed": collapsed[group] and not errors})
         return self.async_show_form(step_id="circulation_circuit",
-            description_placeholders={"pump": pump},
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), suggested), errors=errors)
+            description_placeholders={"pump": pump}, data_schema=vol.Schema(form), errors=errors)
 
     async def async_step_add_room(self, user_input=None):
         errors = {}

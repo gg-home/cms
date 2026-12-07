@@ -216,29 +216,55 @@
         "description": "Pump: {pump}. The local average water temperature determines when to stop. The shared heat-source feed temperature determines when this pump may restart. Defrost and DHW always block every pump. CMS restores only pumps it suspended while running. Allow enough time for warm water to reach the local sensors before evaluating recovery.",
         "data": {
           "name": "Circuit name",
-          "water_sensor": "Circuit average supply water temperature",
-          "cold_enabled": "Enable cold water protection — any cause",
-          "cold_stop": "Stop at or below local water temperature",
-          "low_demand_enabled": "Enable low-demand residual heat protection",
-          "residual_stop": "Stop at or below local temperature when heating is reduced",
-          "restart_feed": "Minimum heat-source feed temperature for restart",
-          "feed_margin": "Expected feed-to-circuit temperature drop",
-          "recovery_seconds": "Warm feed stability before restart",
-          "stabilization_seconds": "Allow water to circulate before checking local temperature",
-          "retry_seconds": "Wait after failed recovery before retrying"
+          "water_sensor": "Circuit average supply water temperature"
         },
         "data_description": {
           "name": "A descriptive name, e.g. L2 Underfloor Heating.",
-          "water_sensor": "Select the average convector/floor supply temperature for this circuit. Used for stop decisions and recovery verification, not the warm-feed restart threshold.",
-          "cold_enabled": "Stops this pump if the circuit becomes too cold, regardless of demand.",
-          "cold_stop": "Illustrative value; determine the useful heat threshold experimentally.",
-          "low_demand_enabled": "Only applies when CMS requests reduced heat and its setpoint is acknowledged. Uses remaining heat until the local threshold is reached.",
-          "residual_stop": "Continue circulation above this temperature while heating is reduced.",
-          "restart_feed": "Restart only when the shared heat-source temperature reaches this value and global protections have cleared. Applies to any CMS suspension when a recovery sensor is configured.",
-          "feed_margin": "Used to require enough feed heat above the local cold/residual threshold. With residual threshold 30°C and a 1°C margin, feed must exceed 31°C during reduced heat.",
-          "recovery_seconds": "Continuous time for which all recovery conditions must be satisfied.",
-          "stabilization_seconds": "After restart, wait for local sensors to respond. Global defrost/DHW protections remain active. At the end, verify local temperatures and stop again if recovery failed.",
-          "retry_seconds": "Minimum pause after an unsuccessful recovery trial. Prevents rapid repeated restarting."
+          "water_sensor": "Select the average convector/floor supply temperature for this circuit. Used for stop decisions and recovery verification, not the warm-feed restart threshold."
+        },
+        "sections": {
+          "local_cold": {
+            "name": "Cold water protection",
+            "description": "Stop this pump when the local temperature becomes too low, whatever the cause.",
+            "data": {
+              "cold_enabled": "Enable cold water protection — any cause",
+              "cold_stop": "Stop at or below local water temperature"
+            },
+            "data_description": {
+              "cold_enabled": "Stops this pump if the circuit becomes too cold, regardless of demand.",
+              "cold_stop": "Illustrative value; determine the useful heat threshold experimentally."
+            }
+          },
+          "local_low_demand": {
+            "name": "Low heating demand protection",
+            "description": "Use remaining heat while CMS requests reduced heating.",
+            "data": {
+              "low_demand_enabled": "Enable low-demand residual heat protection",
+              "residual_stop": "Stop at or below local temperature when heating is reduced"
+            },
+            "data_description": {
+              "low_demand_enabled": "Only applies when CMS requests reduced heat and its setpoint is acknowledged. Uses remaining heat until the local threshold is reached.",
+              "residual_stop": "Continue circulation above this temperature while heating is reduced."
+            }
+          },
+          "local_recovery": {
+            "name": "Restart and verify circulation",
+            "description": "Use the shared feed reading to decide when to restart, then check the local temperature after circulation has stabilized.",
+            "data": {
+              "restart_feed": "Minimum heat-source feed temperature for restart",
+              "feed_margin": "Expected feed-to-circuit temperature drop",
+              "recovery_seconds": "Warm feed stability before restart",
+              "stabilization_seconds": "Allow water to circulate before checking local temperature",
+              "retry_seconds": "Wait after failed recovery before retrying"
+            },
+            "data_description": {
+              "restart_feed": "Restart only when the shared heat-source temperature reaches this value and global protections have cleared. Applies to any CMS suspension when a recovery sensor is configured.",
+              "feed_margin": "Used to require enough feed heat above the local cold/residual threshold. With residual threshold 30°C and a 1°C margin, feed must exceed 31°C during reduced heat.",
+              "recovery_seconds": "Continuous time for which all recovery conditions must be satisfied.",
+              "stabilization_seconds": "After restart, wait for local sensors to respond. Global defrost/DHW protections remain active. At the end, verify local temperatures and stop again if recovery failed. If local temperature protections are disabled, CMS can confirm restoration without waiting for local readings. An insufficient heat-source temperature can end a trial early.",
+              "retry_seconds": "Minimum pause after an unsuccessful recovery trial. Prevents rapid repeated restarting."
+            }
+          }
         }
       }
     },

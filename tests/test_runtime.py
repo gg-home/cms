@@ -440,3 +440,194 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await controller.async_reconcile()
         self.assertTrue(any("Circulation restored" in item["message"]
                             for item in runtime.activity.history))
+
+    async def _independent_fixture(self, *, post_dhw=0, stability=0, grace=15,
+                                   cold_enabled=True, low_enabled=False, legacy_snapshot=False):
+        runtime, legacy, pumps, calls = await self._circulation_fixture()
+        ns = types.SimpleNamespace
+        self.states["sensor.feed"] = ns(state="32", attributes={"unit_of_measurement": "°C"})
+        for idx in range(3):
+            self.states[f"sensor.floor_water_{idx}"] = ns(
+                state="31", attributes={"unit_of_measurement": "°C"})
+        if legacy_snapshot:
+            self.states["sensor.defrost"].state = "Defrost"
+            await legacy.async_reconcile()
+        settings = self.entry.options["circulation"]
+        settings.update(recovery_sensor="sensor.feed", post_dhw_seconds=post_dhw,
+                        circuits={pump: {
+                            "name": f"L{idx}", "water_sensor": f"sensor.floor_water_{idx}",
+                            "cold_enabled": cold_enabled, "low_demand_enabled": low_enabled,
+                            "restart_feed": 31, "feed_margin": 1, "recovery_seconds": stability,
+                            "stabilization_seconds": grace, "retry_seconds": 60,
+                        } for idx, pump in enumerate(pumps)})
+        cls = importlib.import_module("cms_test.independent_circulation").IndependentCirculationController
+        controller = cls(runtime)
+        await controller.async_load()
+        return runtime, controller, pumps, calls
+
+    async def test_independent_local_stop_and_stagnant_water_recovery(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        self.states["sensor.floor_water_0"].state = "26"
+        self.states["sensor.feed"].state = "30"
+        with patch("cms_test.independent_circulation.time", return_value=1000):
+            await controller.async_reconcile()
+            self.assertEqual(calls, [("turn_off", pumps[0])])
+            self.assertEqual(self.states[pumps[2]].state, "on")
+            self.assertFalse(controller.details[pumps[0]]["allowed"])
+            self.assertTrue(controller.details[pumps[2]]["allowed"])
+            await controller.async_reconcile()
+            self.assertEqual(controller.details[pumps[0]]["status"], "waiting_for_heat")
+            self.states["sensor.feed"].state = "32"
+            await controller.async_reconcile()
+            self.assertEqual(calls[-1], ("turn_on", pumps[0]))
+            self.assertEqual(controller.details[pumps[0]]["status"], "stabilizing")
+            self.assertEqual(self.states[pumps[1]].state, "off")
+            await controller.async_reconcile()
+            self.assertEqual(len(calls), 2)  # Stagnant cold sample during the grace period.
+        self.states["sensor.floor_water_0"].state = "30"
+        with patch("cms_test.independent_circulation.time", return_value=1016):
+            await controller.async_reconcile()
+        self.assertNotIn(pumps[0], controller.records)
+        self.assertTrue(controller.allowed)
+        self.assertEqual([self.states[p].state for p in pumps], ["on", "off", "on"])
+
+    async def test_independent_global_overlap_hot_dhw_and_stability(self):
+        runtime, controller, pumps, calls = await self._independent_fixture(post_dhw=120, stability=30)
+        clock = "cms_test.independent_circulation.monotonic"
+        self.states["sensor.defrost"].state = "Defrost"
+        self.states["binary_sensor.dhw"].state = "on"
+        self.states["sensor.feed"].state = "54"
+        with patch(clock, return_value=100):
+            await controller.async_reconcile()
+        self.assertEqual(calls, [("turn_off", pumps[0]), ("turn_off", pumps[2])])
+        self.assertFalse(controller.records[pumps[1]]["restore"])
+        self.states["sensor.defrost"].state = "Normal"
+        with patch(clock, return_value=200):
+            await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        self.states["binary_sensor.dhw"].state = "off"
+        with patch(clock, return_value=250):
+            await controller.async_reconcile()
+        with patch(clock, return_value=369):
+            await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        self.states["sensor.feed"].state = "32"
+        with patch(clock, return_value=370):
+            await controller.async_reconcile()
+        with patch(clock, return_value=399):
+            await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        with patch(clock, return_value=400):
+            await controller.async_reconcile()
+        self.assertEqual(calls[-2:], [("turn_on", pumps[0]), ("turn_on", pumps[2])])
+        self.assertEqual(self.states[pumps[1]].state, "off")
+        # A new defrost overrides even the local stabilization period.
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.assertEqual(calls[-2:], [("turn_off", pumps[0]), ("turn_off", pumps[2])])
+        self.assertTrue(controller.records[pumps[0]]["restore"])
+
+    async def test_independent_failed_recovery_cooldown_survives_restart(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        self.states["sensor.floor_water_0"].state = "26"
+        clock = "cms_test.independent_circulation.time"
+        with patch(clock, return_value=1000):
+            await controller.async_reconcile()
+            await controller.async_reconcile()
+        self.assertEqual(calls, [("turn_off", pumps[0]), ("turn_on", pumps[0])])
+        with patch(clock, return_value=1016):
+            await controller.async_reconcile()
+        self.assertEqual(calls[-1], ("turn_off", pumps[0]))
+        self.assertEqual(controller.records[pumps[0]]["retry_after"], 1076)
+        restarted = type(controller)(runtime)
+        await restarted.async_load()
+        self.assertEqual(restarted.records, controller.records)
+        with patch(clock, return_value=1050):
+            await restarted.async_reconcile()
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(restarted.details[pumps[0]]["status"], "retry_cooldown")
+        with patch(clock, return_value=1076):
+            await restarted.async_reconcile()
+        self.assertEqual(calls[-1], ("turn_on", pumps[0]))
+
+    async def test_independent_legacy_snapshot_migration_preserves_off_pump(self):
+        runtime, controller, pumps, calls = await self._independent_fixture(legacy_snapshot=True)
+        self.assertEqual(controller.snapshot, [pumps[0], pumps[2]])
+        self.assertFalse(controller.records[pumps[1]]["restore"])
+        self.states["sensor.defrost"].state = "Normal"
+        self.states["sensor.feed"].state = "30"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        self.states["sensor.feed"].state = "32"
+        with patch("cms_test.independent_circulation.time", return_value=1000):
+            await controller.async_reconcile()
+        self.assertEqual(calls[-2:], [("turn_on", pumps[0]), ("turn_on", pumps[2])])
+        with patch("cms_test.independent_circulation.time", return_value=1016):
+            await controller.async_reconcile()
+        self.assertEqual(controller.records, {})
+        self.assertEqual(self.data["cms.test.circulation"]["suspensions"], {})
+        self.assertEqual(self.states[pumps[1]].state, "off")
+
+    async def test_independent_low_demand_feed_margin_and_unavailable_sensor(self):
+        runtime, controller, pumps, calls = await self._independent_fixture(low_enabled=True)
+        runtime.hub["enabled"] = True
+        runtime.control_offset = -1
+        runtime.control_status = "in_sync"
+        self.states["sensor.floor_water_0"].state = "29"
+        self.states["sensor.feed"].state = "31"
+        await controller.async_reconcile()
+        await controller.async_reconcile()
+        self.assertEqual(calls, [("turn_off", pumps[0])])
+        self.assertIn("low_demand", controller.details[pumps[0]]["active_blockers"])
+        self.states["sensor.feed"].state = "32"
+        self.states["sensor.floor_water_0"].state = "unavailable"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 1)
+        self.assertIsNone(controller.details[pumps[0]]["allowed"])
+        self.states["sensor.floor_water_0"].state = "29"
+        self.states["sensor.feed"].state = "unavailable"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 1)
+        self.states["sensor.feed"].state = "32"
+        await controller.async_reconcile()
+        self.assertEqual(calls[-1], ("turn_on", pumps[0]))
+
+    async def test_independent_monitor_only_and_manual_stop_during_trial(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        self.states["sensor.floor_water_0"].state = "26"
+        controller.settings["enabled"] = False
+        await controller.async_reconcile()
+        self.assertEqual(calls, [])
+        self.assertFalse(controller.details[pumps[0]]["allowed"])
+        controller.settings["enabled"] = True
+        await controller.async_reconcile()
+        await controller.async_reconcile()
+        self.assertEqual(calls[-1], ("turn_on", pumps[0]))
+        self.states[pumps[0]].state = "off"
+        await controller.async_reconcile()
+        self.assertNotIn(pumps[0], controller.records)
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.states[pumps[0]].state, "off")
+
+    async def test_independent_storage_failure_does_not_stop_without_snapshot(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        with patch.object(controller.store, "async_save", side_effect=OSError("disk failure")):
+            with self.assertLogs("cms_test.independent_circulation", level="WARNING"):
+                await controller.async_reconcile()
+        self.assertEqual(calls, [])
+        self.assertEqual(controller.records, {})
+        await controller.async_reconcile()
+        self.assertEqual(calls, [("turn_off", pumps[0]), ("turn_off", pumps[2])])
+        self.assertEqual(controller.status, "independent_suspensions")
+
+    async def test_independent_unknown_global_never_starts_pump(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        self.states["sensor.defrost"].state = "Defrost"
+        await controller.async_reconcile()
+        self.states["sensor.defrost"].state = "unavailable"
+        self.states["sensor.feed"].state = "54"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(controller.allowed)

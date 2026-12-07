@@ -131,11 +131,16 @@ class IndependentCirculationController(CirculationController):
         config = self.circuits[pump]
         allowed = permission(blocks)
         record = self.records.get(pump)
+        recovery = self._recovery(config, local, feed)
         self.details[pump] = {
             "name": config["name"], "pump": pump, "allowed": allowed,
             "status": status, "active_blockers": [k for k, v in blocks.items() if v is True],
             "unknown_blockers": [k for k, v in blocks.items() if v is None],
             "blockers": blocks, "water_temperature": local, "recovery_temperature": feed,
+            "recovery_blockers": self._global() | recovery,
+            "minimum_restart_feed": config["restart_feed"],
+            "cold_stop_temperature": config["cold_stop"] if config["cold_enabled"] else None,
+            "residual_stop_temperature": config["residual_stop"] if config["low_demand_enabled"] else None,
             "previously_running": record["restore"] if record else None,
             "retry_after": record["retry_after"] if record else None,
             "last_error": error, "pump_state": self._state(pump),
@@ -245,7 +250,18 @@ class IndependentCirculationController(CirculationController):
                 await self._persist(pump, None)
                 self._view(pump, blocks, "manual_stop", local, feed)
                 return
-            if time() < record["deadline"]:
+            # Do not let a cold heat source continue pumping during the grace period.
+            # The higher restart threshold is deliberately not reapplied to avoid
+            # oscillation from ordinary feed fluctuations after energizing a pump.
+            if temperature_enabled(config):
+                feed_too_cold = (feed is None or
+                                 (config["cold_enabled"] and feed <= config["cold_stop"] + config["feed_margin"]))
+                if config["low_demand_enabled"] and self.runtime.control_offset is not None and self.runtime.control_offset < 0:
+                    feed_too_cold = feed_too_cold or feed is None or feed <= config["residual_stop"] + config["feed_margin"]
+                if feed_too_cold:
+                    await self._stop_pump(pump, record, global_blocks | {"recovery_feed": True}, local, feed, failed=True)
+                    return
+            if temperature_enabled(config) and time() < record["deadline"]:
                 self._view(pump, global_blocks, "stabilizing", local, feed)
                 return
             if state == "on" and permission(blocks) is True:
@@ -293,6 +309,8 @@ class IndependentCirculationController(CirculationController):
                                                "deadline": time() + config["stabilization_seconds"]})
             self.runtime.activity.publish(f"{config['name']}: recovery started at feed {feed}°C")
             self._view(pump, recovery, "stabilizing", local, feed)
+            if not temperature_enabled(config):
+                self._dirty = True
         else:
             self._view(pump, recovery, "starting", local, feed)
 

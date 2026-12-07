@@ -134,3 +134,16 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(namespace["_flatten_circulation_form"](original), original)
         del nested["dhw_protection"]["dhw_sensor"]
         self.assertNotIn("dhw_sensor", namespace["_flatten_circulation_form"](nested))
+
+    def test_individual_circuit_form_has_grouped_fields_and_help(self):
+        step = self.steps["circulation_circuit"]
+        self.assertTrue(step["data_description"]["water_sensor"])
+        for section_name, fields in {
+            "local_cold": {"cold_enabled", "cold_stop"},
+            "local_low_demand": {"low_demand_enabled", "residual_stop"},
+            "local_recovery": {"restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"},
+        }.items():
+            group = step["sections"][section_name]
+            self.assertEqual(set(group["data"]), fields)
+            self.assertEqual(set(group["data_description"]), fields)
+            self.assertTrue(group["description"])
