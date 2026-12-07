@@ -26,6 +26,9 @@ class CirculationSensor(BinarySensorEntity):
 
     @property
     def is_on(self):
+        # Keep the retired entity ID for dashboards/automations; it can no longer block.
+        if self.key == "block_low_demand":
+            return False
         return (self.controller.allowed if self.key == "allowed" else
                 self.controller.blockers[self.key.removeprefix("block_")])
 
@@ -36,6 +39,8 @@ class CirculationSensor(BinarySensorEntity):
     @property
     def extra_state_attributes(self):
         c = self.controller
+        if self.key == "block_low_demand":
+            return {"deprecated": True, "reason": "Low demand protection removed; use cold water protection"}
         if self.key != "allowed":
             return {}
         return {"active_blockers": [k for k, v in c.blockers.items() if v is True],

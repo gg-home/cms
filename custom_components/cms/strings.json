@@ -158,17 +158,17 @@
           },
           "water_source": {
             "name": "Legacy shared water temperature",
-            "description": "Required only for the two optional temperature protections below.",
+            "description": "Required when legacy shared Cold water protection is enabled.",
             "data": {
               "water_sensor": "Shared circuit water temperature sensor"
             },
             "data_description": {
-              "water_sensor": "Both temperature protections use this same sensor. It must reflect space-heating water even when secondary pumps are off. A heat pump feed sensor may measure DHW water during DHW; a room pipe sensor may measure stagnant water when pumps stop. Verify before enabling either rule."
+              "water_sensor": "Used for both stopping and restarting in legacy shared mode. It must reflect space-heating water even when secondary pumps are off. Verify the reading before enabling Cold water protection."
             }
           },
           "cold_protection": {
             "name": "Legacy shared cold water protection",
-            "description": "An independent minimum water temperature with separate stop and restart thresholds. Example: stop at 26°C, stay stopped at 27–28°C, clear at 29°C.",
+            "description": "Stops pumps at Cold water stop temperature regardless of heating demand. Cold water restart temperature provides hysteresis.",
             "data": {
               "cold_enabled": "Enable cold water protection",
               "cold_stop": "Cold water stop temperature",
@@ -178,18 +178,6 @@
               "cold_enabled": "Independent last-resort protection, regardless of demand, compressor activity or why the water cooled. Off ignores both thresholds below.",
               "cold_stop": "Example: at 26°C or colder, stop circulation immediately. This is not a calibrated crossover temperature.",
               "cold_resume": "Example: after stopping at 26°C, remain blocked at 27–28°C; clear at 29°C or warmer. After a reload in this range, wait for the restart threshold. Other protections and the restart delay still apply."
-            }
-          },
-          "low_demand_protection": {
-            "name": "Legacy shared low demand protection",
-            "description": "When CMS requests reduced heating, keep circulating useful warm water until the residual heat threshold is reached. This is not a compressor-stop detector or the cold-water protection.",
-            "data": {
-              "low_demand_enabled": "Enable low demand protection",
-              "residual_stop": "Low demand stop temperature"
-            },
-            "data_description": {
-              "low_demand_enabled": "Only applies when CMS heat pump control is enabled, CMS requests reduced heating, and the thermostat acknowledges that target. Off ignores the threshold below.",
-              "residual_stop": "Example: with reduced heating requested, keep circulating above 30°C to use stored heat; stop at 30°C or below. When CMS requests normal or boosted heating, this rule clears even if water is still cold. Cold-water protection is separate. This rule does not have its own temperature hysteresis."
             }
           },
           "restart_policy": {
@@ -240,7 +228,7 @@
         "sections": {
           "local_cold": {
             "name": "Cold water protection",
-            "description": "Stops this pump if Circuit water temperature reaches Cold water stop temperature, regardless of demand.",
+            "description": "Stops this pump at Cold water stop temperature regardless of heating demand or compressor operation. Continue circulating remaining useful heat above this temperature.",
             "data": {
               "cold_enabled": "Enable cold water protection",
               "cold_stop": "Cold water stop temperature"
@@ -248,18 +236,6 @@
             "data_description": {
               "cold_enabled": "Off ignores Cold water stop temperature. On applies the threshold regardless of heating demand.",
               "cold_stop": "Stop this pump at or below this temperature. Example: 26°C. Validate the threshold experimentally."
-            }
-          },
-          "local_low_demand": {
-            "name": "Low demand protection",
-            "description": "Uses remaining warm water when CMS requests reduced heating. Separate from Cold water protection.",
-            "data": {
-              "low_demand_enabled": "Enable low demand protection",
-              "residual_stop": "Low demand stop temperature"
-            },
-            "data_description": {
-              "low_demand_enabled": "Only applies when CMS heat pump control is enabled and a reduced thermostat setpoint is acknowledged. Off ignores Low demand stop temperature.",
-              "residual_stop": "When reduced heating is acknowledged, stop at or below this circuit water temperature; continue above it. Example: 30°C. During reduced heating, recovery also requires feed above Low demand stop temperature + Feed-to-circuit temperature drop."
             }
           },
           "local_recovery": {
@@ -274,9 +250,9 @@
             },
             "data_description": {
               "restart_feed": "Minimum heat source feed temperature for restart. All other restart conditions still apply. If the Heat source feed temperature sensor is configured, this applies to any CMS suspension.",
-              "feed_margin": "Expected temperature drop from heat source feed to circuit supply. During reduced heating, the feed must exceed Low demand stop temperature + Feed-to-circuit temperature drop. With Cold water protection enabled, the feed must also reach at least Cold water stop temperature + Feed-to-circuit temperature drop.",
+              "feed_margin": "Expected temperature drop from heat source feed to circuit supply. With Cold water protection enabled, the feed must also reach at least Cold water stop temperature + Feed-to-circuit temperature drop.",
               "recovery_seconds": "Continuous time for which all restart conditions must be satisfied before the pump starts.",
-              "stabilization_seconds": "After restart, allow water to circulate before checking the Circuit water temperature sensor. Defrost protection and DHW protection still take precedence. A cold or unavailable feed can end a temperature recovery trial early. If both temperature protections are disabled, local temperature stabilization is not required.",
+              "stabilization_seconds": "After restart, allow water to circulate before checking the Circuit water temperature sensor. Defrost protection and DHW protection still take precedence. A cold or unavailable feed can end a temperature recovery trial early. If Cold water protection is disabled, local temperature stabilization is not required.",
               "retry_seconds": "Minimum wait after an unsuccessful recovery trial before another attempt. Prevents repeated rapid pump cycling."
             }
           }
@@ -304,14 +280,14 @@
       "invalid_pumps": "Select distinct secondary pump switches.",
       "missing_circulation_configuration": "Select pumps and at least one blocker before enabling automatic control.",
       "invalid_circulation_states": "Active and inactive states must be distinct, known raw states.",
-      "missing_water_sensor": "Select a representative water temperature sensor for temperature-based blockers.",
+      "missing_water_sensor": "Select a representative water temperature sensor for Cold water protection.",
       "invalid_circulation_thresholds": "Check temperature thresholds and timing limits. A cold-water restart feed threshold must exceed the local stop temperature.",
       "invalid_circulation_source": "Select an existing original entity, not a CMS output.",
       "circulation_snapshot_pending": "The pump list cannot change while a saved suspension is pending. Resolve the suspension first.",
       "circulation_source_is_pump": "A circulation pump cannot also be a circulation blocker input.",
       "invalid_circuits": "Each selected pump must have one circuit configuration.",
       "invalid_circuit_name": "Enter a circuit name.",
-      "missing_circuit_temperature": "Temperature-based protections require both a local circuit sensor and a shared heat-source recovery sensor. Configure the recovery sensor in global settings first.",
+      "missing_circuit_temperature": "Cold water protection requires both a local circuit sensor and a shared heat-source recovery sensor. Configure the recovery sensor in global settings first.",
       "circuit_entity_conflict": "An existing entity occupies a proposed circuit permission ID."
     },
     "abort": {

@@ -22,7 +22,6 @@ CIRCULATION_SECTIONS = {
     "dhw_protection": ("dhw_sensor", "dhw_active", "dhw_inactive"),
     "water_source": ("water_sensor",),
     "cold_protection": ("cold_enabled", "cold_stop", "cold_resume"),
-    "low_demand_protection": ("low_demand_enabled", "residual_stop"),
     "restart_policy": ("recovery_seconds",),
     "feed_recovery": ("recovery_sensor", "post_dhw_seconds"),
 }
@@ -30,7 +29,6 @@ CIRCULATION_SECTIONS = {
 
 CIRCUIT_SECTIONS = {
     "local_cold": ("cold_enabled", "cold_stop"),
-    "local_low_demand": ("low_demand_enabled", "residual_stop"),
     "local_recovery": ("restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"),
 }
 
@@ -244,8 +242,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         schema[vol.Required("post_dhw_seconds")] = sel.NumberSelector(sel.NumberSelectorConfig(
             min=0, max=900, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
         schema[vol.Required("cold_enabled")] = sel.BooleanSelector()
-        schema[vol.Required("low_demand_enabled")] = sel.BooleanSelector()
-        for key in ("cold_stop", "cold_resume", "residual_stop"):
+        for key in ("cold_stop", "cold_resume"):
             schema[vol.Required(key)] = sel.NumberSelector(sel.NumberSelectorConfig(
                 min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX))
         schema[vol.Required("recovery_seconds")] = sel.NumberSelector(sel.NumberSelectorConfig(
@@ -259,14 +256,13 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         collapsed = {
             "defrost_protection": not values["defrost_sensor"],
             "dhw_protection": not values["dhw_sensor"],
-            "water_source": not (values["water_sensor"] or values["cold_enabled"] or values["low_demand_enabled"]),
+            "water_source": not (values["water_sensor"] or values["cold_enabled"]),
             "cold_protection": not values["cold_enabled"],
-            "low_demand_protection": not values["low_demand_enabled"],
             "restart_policy": False,
             "feed_recovery": False,
         }
         for group, fields in CIRCULATION_SECTIONS.items():
-            if independent and group in ("water_source", "cold_protection", "low_demand_protection", "restart_policy"):
+            if independent and group in ("water_source", "cold_protection", "restart_policy"):
                 continue
             group_schema = vol.Schema(dict(by_field[key] for key in fields))
             group_errors = [errors.pop(key) for key in fields if key in errors]
@@ -328,9 +324,6 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             vol.Required("cold_enabled"): sel.BooleanSelector(),
             vol.Required("cold_stop"): sel.NumberSelector(sel.NumberSelectorConfig(
                 min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
-            vol.Required("low_demand_enabled"): sel.BooleanSelector(),
-            vol.Required("residual_stop"): sel.NumberSelector(sel.NumberSelectorConfig(
-                min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
             vol.Required("restart_feed"): sel.NumberSelector(sel.NumberSelectorConfig(
                 min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
             vol.Required("feed_margin"): sel.NumberSelector(sel.NumberSelectorConfig(
@@ -345,7 +338,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         form = dict(self.add_suggested_values_to_schema(
             vol.Schema(dict(by_field[key] for key in ("name", "water_sensor"))), suggested).schema)
         collapsed = {"local_cold": not circuit["cold_enabled"],
-                     "local_low_demand": not circuit["low_demand_enabled"], "local_recovery": False}
+                     "local_recovery": False}
         for group, fields in CIRCUIT_SECTIONS.items():
             group_schema = vol.Schema(dict(by_field[key] for key in fields))
             group_errors = [errors.pop(key) for key in fields if key in errors]

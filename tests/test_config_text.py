@@ -47,7 +47,7 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
             "circulation_control": {"enabled", "pumps", "defrost_sensor", "defrost_active",
                                     "defrost_inactive", "dhw_sensor", "dhw_active", "dhw_inactive",
                                     "water_sensor", "cold_enabled", "cold_stop", "cold_resume",
-                                    "low_demand_enabled", "residual_stop", "recovery_seconds"},
+                                    "recovery_seconds"},
         }.items():
             with self.subTest(step=name):
                 step = self.steps[name]
@@ -124,8 +124,7 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                     "defrost_inactive": "Normal", "dhw_sensor": "switch.dhw",
                     "dhw_active": "on", "dhw_inactive": "off",
                     "water_sensor": "sensor.water", "cold_enabled": False,
-                    "cold_stop": 25, "cold_resume": 28, "low_demand_enabled": True,
-                    "residual_stop": 31, "recovery_seconds": 45,
+                    "cold_stop": 25, "cold_resume": 28, "recovery_seconds": 45,
                     "recovery_sensor": "sensor.feed", "post_dhw_seconds": 120}
         nested = {key: original[key] for key in ("enabled", "pumps")}
         for group, fields in groups.items():
@@ -140,7 +139,6 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(step["data_description"]["water_sensor"])
         for section_name, fields in {
             "local_cold": {"cold_enabled", "cold_stop"},
-            "local_low_demand": {"low_demand_enabled", "residual_stop"},
             "local_recovery": {"restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"},
         }.items():
             group = step["sections"][section_name]
@@ -208,5 +206,6 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIn(f"| {label} |", readme)
         circuit = self.steps["circulation_circuit"]["sections"]
         self.assertEqual(circuit["local_cold"]["data"]["cold_stop"], "Cold water stop temperature")
-        self.assertEqual(circuit["local_low_demand"]["data"]["residual_stop"], "Low demand stop temperature")
+        self.assertNotIn("local_low_demand", circuit)
+        self.assertNotIn("low_demand_protection", self.steps["circulation_control"]["sections"])
         self.assertEqual(circuit["local_recovery"]["data"]["restart_feed"], "Restart feed temperature")
