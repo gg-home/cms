@@ -8,11 +8,12 @@ from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import DOMAIN, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID
+from .const import DOMAIN, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID, circuit_uid
 from .model import sensor_keys, parameter_keys
 from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
 from .circulation_policy import STATE_SOURCE_DOMAINS, settings_from as circulation_settings, validate as validate_circulation
+from .circuit_policy import circuit_settings, independent_settings
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
@@ -23,7 +24,24 @@ CIRCULATION_SECTIONS = {
     "cold_protection": ("cold_enabled", "cold_stop", "cold_resume"),
     "low_demand_protection": ("low_demand_enabled", "residual_stop"),
     "restart_policy": ("recovery_seconds",),
+    "feed_recovery": ("recovery_sensor", "post_dhw_seconds"),
 }
+
+
+CIRCUIT_SECTIONS = {
+    "local_cold": ("cold_enabled", "cold_stop"),
+    "local_low_demand": ("low_demand_enabled", "residual_stop"),
+    "local_recovery": ("restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"),
+}
+
+
+def _flatten_sections(user_input, sections):
+    """Flatten form sections without storing presentation keys."""
+    result = {key: value for key, value in user_input.items() if key not in sections}
+    for section_key, fields in sections.items():
+        values = user_input.get(section_key, {})
+        result.update({key: values[key] for key in fields if key in values})
+    return result
 
 
 def _flatten_circulation_form(user_input):
@@ -111,7 +129,8 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         options = {
             "demand_model": "Heating demand model",
             "heat_pump_control": "Heat pump control",
-            "circulation_control": "Circulation control",
+            "circulation_control": "Circulation control — global settings",
+            "circulation_circuits": "Configure individual circulation circuits",
             "add_room": "Add room",
         }
         if self.rooms:
@@ -176,11 +195,14 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
     async def async_step_circulation_control(self, user_input=None):
         current = circulation_settings(self.config_entry.options)
         errors = {}
-        sources = ("defrost_sensor", "dhw_sensor", "water_sensor")
+        independent = "circuits" in current
+        sources = ("defrost_sensor", "dhw_sensor", "recovery_sensor") + (() if independent else ("water_sensor",))
         if user_input is not None:
             user_input = _flatten_circulation_form(user_input)
             candidate = current | user_input | {k: user_input.get(k) or None for k in sources}
             candidate["pumps"] = user_input.get("pumps", [])
+            if independent:
+                candidate = independent_settings(candidate)
             registry = er.async_get(self.hass)
             for key in sources + ("pumps",):
                 entities = candidate[key] if key == "pumps" else [candidate[key]]
@@ -189,8 +211,17 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                     if ((item and item.platform == DOMAIN) or entity_id.split(".", 1)[-1].startswith("cms_")
                             or (not item and self.hass.states.get(entity_id) is None)):
                         errors[key] = "invalid_circulation_source"
-            if candidate["water_sensor"] and source_error(self.hass, candidate["water_sensor"]):
-                errors["water_sensor"] = "invalid_sensor"
+            for field in ("water_sensor", "recovery_sensor"):
+                if field in sources and candidate[field] and source_error(self.hass, candidate[field]):
+                    errors[field] = "invalid_sensor"
+            if independent:
+                for pump in candidate["pumps"]:
+                    unique_id = circuit_uid(pump)
+                    item = registry.async_get("binary_sensor." + unique_id)
+                    if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
+                                      and item.unique_id == unique_id))
+                            or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
+                        errors["pumps"] = "circuit_entity_conflict"
             if error := validate_circulation(candidate):
                 errors["base"] = error
             controller = getattr(getattr(self.config_entry, "runtime_data", None), "circulation", None)
@@ -209,6 +240,9 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             for suffix in ("active", "inactive"):
                 schema[vol.Required(key + "_" + suffix)] = sel.TextSelector()
         schema[vol.Optional("water_sensor")] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
+        schema[vol.Optional("recovery_sensor")] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
+        schema[vol.Required("post_dhw_seconds")] = sel.NumberSelector(sel.NumberSelectorConfig(
+            min=0, max=900, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
         schema[vol.Required("cold_enabled")] = sel.BooleanSelector()
         schema[vol.Required("low_demand_enabled")] = sel.BooleanSelector()
         for key in ("cold_stop", "cold_resume", "residual_stop"):
@@ -229,8 +263,11 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             "cold_protection": not values["cold_enabled"],
             "low_demand_protection": not values["low_demand_enabled"],
             "restart_policy": False,
+            "feed_recovery": False,
         }
         for group, fields in CIRCULATION_SECTIONS.items():
+            if independent and group in ("water_source", "cold_protection", "low_demand_protection", "restart_policy"):
+                continue
             group_schema = vol.Schema(dict(by_field[key] for key in fields))
             group_errors = [errors.pop(key) for key in fields if key in errors]
             if group_errors:
@@ -241,6 +278,84 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             )
         return self.async_show_form(step_id="circulation_control",
             data_schema=vol.Schema(form), errors=errors)
+
+    async def async_step_circulation_circuits(self, user_input=None):
+        current = circulation_settings(self.config_entry.options)
+        if not current["pumps"]:
+            return self.async_abort(reason="no_circulation_pumps")
+        if user_input is not None and user_input["pump"] in current["pumps"]:
+            self._circuit_pump = user_input["pump"]
+            return await self.async_step_circulation_circuit()
+        choices = []
+        for pump in current["pumps"]:
+            state = self.hass.states.get(pump)
+            name = circuit_settings(current, pump)["name"]
+            if "circuits" not in current and state:
+                name = state.attributes.get("friendly_name", name)
+            choices.append({"value": pump, "label": name + " (" + pump + ")"})
+        return self.async_show_form(step_id="circulation_circuits", data_schema=vol.Schema({
+            vol.Required("pump"): sel.SelectSelector(sel.SelectSelectorConfig(
+                options=choices, mode=sel.SelectSelectorMode.DROPDOWN))
+        }))
+
+    async def async_step_circulation_circuit(self, user_input=None):
+        current = circulation_settings(self.config_entry.options)
+        pump = self._circuit_pump
+        circuit = circuit_settings(current, pump)
+        errors = {}
+        if user_input is not None:
+            user_input = _flatten_sections(user_input, CIRCUIT_SECTIONS)
+            circuit = circuit | user_input | {"water_sensor": user_input.get("water_sensor") or None}
+            candidate = independent_settings(current)
+            candidate["circuits"][pump] = circuit
+            if circuit["water_sensor"] and source_error(self.hass, circuit["water_sensor"]):
+                errors["water_sensor"] = "invalid_sensor"
+            if error := validate_circulation(candidate):
+                errors["base"] = error
+            registry = er.async_get(self.hass)
+            for managed in candidate["pumps"]:
+                unique_id = circuit_uid(managed)
+                item = registry.async_get("binary_sensor." + unique_id)
+                if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
+                                  and item.unique_id == unique_id))
+                        or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
+                    errors["base"] = "circuit_entity_conflict"
+            if not errors:
+                return self._save_options(circulation=candidate)
+        schema = {
+            vol.Required("name"): sel.TextSelector(),
+            vol.Optional("water_sensor"): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor")),
+            vol.Required("cold_enabled"): sel.BooleanSelector(),
+            vol.Required("cold_stop"): sel.NumberSelector(sel.NumberSelectorConfig(
+                min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
+            vol.Required("low_demand_enabled"): sel.BooleanSelector(),
+            vol.Required("residual_stop"): sel.NumberSelector(sel.NumberSelectorConfig(
+                min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
+            vol.Required("restart_feed"): sel.NumberSelector(sel.NumberSelectorConfig(
+                min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
+            vol.Required("feed_margin"): sel.NumberSelector(sel.NumberSelectorConfig(
+                min=0, max=10, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX)),
+        }
+        for key, lo, hi in (("recovery_seconds", 0, 600), ("stabilization_seconds", 15, 1800),
+                            ("retry_seconds", 30, 3600)):
+            schema[vol.Required(key)] = sel.NumberSelector(sel.NumberSelectorConfig(
+                min=lo, max=hi, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
+        suggested = {k: v for k, v in circuit.items() if v is not None}
+        by_field = {field.schema: (field, validator) for field, validator in schema.items()}
+        form = dict(self.add_suggested_values_to_schema(
+            vol.Schema(dict(by_field[key] for key in ("name", "water_sensor"))), suggested).schema)
+        collapsed = {"local_cold": not circuit["cold_enabled"],
+                     "local_low_demand": not circuit["low_demand_enabled"], "local_recovery": False}
+        for group, fields in CIRCUIT_SECTIONS.items():
+            group_schema = vol.Schema(dict(by_field[key] for key in fields))
+            group_errors = [errors.pop(key) for key in fields if key in errors]
+            if group_errors:
+                errors[group] = group_errors[0]
+            form[vol.Required(group)] = section(
+                self.add_suggested_values_to_schema(group_schema, suggested),
+                {"collapsed": collapsed[group] and not errors})
+        return self.async_show_form(step_id="circulation_circuit",
+            description_placeholders={"pump": pump}, data_schema=vol.Schema(form), errors=errors)
 
     async def async_step_add_room(self, user_input=None):
         errors = {}

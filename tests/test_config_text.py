@@ -25,7 +25,7 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         for rooms in ([], [{"key": "room"}]):
             flow = SimpleNamespace(rooms=rooms, async_show_menu=lambda **kw: kw)
             result = await namespace["async_step_init"](flow)
-            expected = ["demand_model", "heat_pump_control", "circulation_control", "add_room"]
+            expected = ["demand_model", "heat_pump_control", "circulation_control", "circulation_circuits", "add_room"]
             if rooms:
                 expected.extend(["edit_room", "remove_room"])
             self.assertEqual(result["step_id"], "init")
@@ -125,7 +125,8 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                     "dhw_active": "on", "dhw_inactive": "off",
                     "water_sensor": "sensor.water", "cold_enabled": False,
                     "cold_stop": 25, "cold_resume": 28, "low_demand_enabled": True,
-                    "residual_stop": 31, "recovery_seconds": 45}
+                    "residual_stop": 31, "recovery_seconds": 45,
+                    "recovery_sensor": "sensor.feed", "post_dhw_seconds": 120}
         nested = {key: original[key] for key in ("enabled", "pumps")}
         for group, fields in groups.items():
             nested[group] = {key: original[key] for key in fields}
@@ -133,3 +134,16 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(namespace["_flatten_circulation_form"](original), original)
         del nested["dhw_protection"]["dhw_sensor"]
         self.assertNotIn("dhw_sensor", namespace["_flatten_circulation_form"](nested))
+
+    def test_individual_circuit_form_has_grouped_fields_and_help(self):
+        step = self.steps["circulation_circuit"]
+        self.assertTrue(step["data_description"]["water_sensor"])
+        for section_name, fields in {
+            "local_cold": {"cold_enabled", "cold_stop"},
+            "local_low_demand": {"low_demand_enabled", "residual_stop"},
+            "local_recovery": {"restart_feed", "feed_margin", "recovery_seconds", "stabilization_seconds", "retry_seconds"},
+        }.items():
+            group = step["sections"][section_name]
+            self.assertEqual(set(group["data"]), fields)
+            self.assertEqual(set(group["data_description"]), fields)
+            self.assertTrue(group["description"])
