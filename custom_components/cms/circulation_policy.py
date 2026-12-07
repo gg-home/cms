@@ -2,6 +2,10 @@
 from .model import numeric
 
 BLOCKERS = ("defrost", "dhw", "low_demand", "cold_water")
+STATE_SOURCE_DOMAINS = {
+    "defrost": ("sensor", "binary_sensor"),
+    "dhw": ("sensor", "binary_sensor", "switch"),
+}
 DEFAULTS = {
     "enabled": False, "pumps": [],
     "defrost_sensor": None, "defrost_active": "Defrost", "defrost_inactive": "Normal",
@@ -26,8 +30,13 @@ def validate(settings):
         settings["cold_enabled"], settings["low_demand_enabled"],
     ))):
         return "missing_circulation_configuration"
-    for key in ("defrost", "dhw"):
-        if settings[key + "_sensor"]:
+    for key, domains in STATE_SOURCE_DOMAINS.items():
+        source = settings[key + "_sensor"]
+        if source:
+            if source in pumps:
+                return "circulation_source_is_pump"
+            if not isinstance(source, str) or source.split(".", 1)[0] not in domains:
+                return "invalid_circulation_source"
             active, inactive = settings[key + "_active"], settings[key + "_inactive"]
             if (not active or not inactive or active == inactive
                     or any(v in ("unknown", "unavailable") for v in (active, inactive))):

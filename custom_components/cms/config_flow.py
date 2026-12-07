@@ -11,7 +11,7 @@ from .const import DOMAIN, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID
 from .model import sensor_keys, parameter_keys
 from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
-from .circulation_policy import settings_from as circulation_settings, validate as validate_circulation
+from .circulation_policy import STATE_SOURCE_DOMAINS, settings_from as circulation_settings, validate as validate_circulation
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
@@ -186,7 +186,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         }
         for key in ("defrost", "dhw"):
             schema[vol.Optional(key + "_sensor")] = sel.EntitySelector(
-                sel.EntitySelectorConfig(domain=["sensor", "binary_sensor"]))
+                sel.EntitySelectorConfig(domain=list(STATE_SOURCE_DOMAINS[key])))
             for suffix in ("active", "inactive"):
                 schema[vol.Required(key + "_" + suffix)] = sel.TextSelector()
         schema[vol.Optional("water_sensor")] = sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor"))
