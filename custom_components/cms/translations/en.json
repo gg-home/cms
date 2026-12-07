@@ -105,40 +105,90 @@
       },
       "circulation_control": {
         "title": "Secondary circulation control",
-        "description": "Independent defrost, DHW, low-demand and cold-water blockers contribute to one circulation permission. CMS saves running pumps before suspension, stops all selected pumps, and restores only the saved pumps after every blocker clears. Unknown inputs prevent automatic restoration; known blockers still take precedence. Start in monitor mode. Verify independent primary flow and water volume, disable other pump writers, and validate thresholds. CMS will enforce OFF while blocked; manual OFF intent during suspension cannot be inferred.",
+        "description": "CMS can temporarily stop secondary heating circulation to avoid distributing cold water. Each protection below works independently: any active protection stops all selected pumps; only when every protection clears will CMS restore the pumps that were running before suspension.\n\nStart with automatic control off to monitor decisions without switching pumps. Verify that the heat pump can safely defrost with secondary pumps stopped, and disable competing pump automations before enabling. Never select the primary heat pump circulation pump.",
         "data": {
-          "enabled": "Enable automatic secondary pump control",
-          "pumps": "Secondary circulation switches",
-          "defrost_sensor": "Defrost state entity",
-          "defrost_active": "Defrost active state",
-          "defrost_inactive": "Defrost inactive state",
-          "dhw_sensor": "DHW state entity",
-          "dhw_active": "DHW active state",
-          "dhw_inactive": "DHW inactive state",
-          "water_sensor": "Representative supply water temperature",
-          "cold_enabled": "Enable cold-water blocker",
-          "cold_stop": "Block at or below temperature",
-          "cold_resume": "Recover at or above temperature",
-          "low_demand_enabled": "Enable low-demand residual heat blocker",
-          "residual_stop": "Residual heat exhausted at or below",
-          "recovery_seconds": "All blockers clear for (seconds)"
+          "enabled": "Automatically stop and restore circulation pumps",
+          "pumps": "Secondary heating circulation pumps"
         },
         "data_description": {
-          "enabled": "Off: monitor only, no pump commands. Disabling while suspended retains the snapshot; resolve manually or re-enable to restore when allowed.",
-          "pumps": "Only independently safe secondary pumps. Never select the heat pump primary circulation. Disable competing pump automations first.",
-          "defrost_sensor": "Optional original state sensor. Leave empty to omit this blocker.",
-          "defrost_active": "Exact raw active state in Developer Tools, case sensitive.",
-          "defrost_inactive": "Exact raw normal state. Other states are unknown.",
-          "dhw_sensor": "Optional actual DHW operating-state sensor, binary sensor or switch. A Force DHW switch indicates a request and may not cover automatic DHW; verify that its ON/OFF history matches actual production before use. CMS only reads this entity.",
-          "dhw_active": "Exact raw state indicating DHW production.",
-          "dhw_inactive": "Exact raw non-DHW state.",
-          "water_sensor": "Must represent space-heating supply even while secondary pumps are stopped; do not use stagnant room water or DHW feed.",
-          "cold_enabled": "Use only after validating useful supply thresholds and restart behaviour.",
-          "cold_stop": "Water at or below this threshold blocks circulation. Illustrative default, validate first.",
-          "cold_resume": "Higher temperature required to clear cold-water blocker, including after a restart in the deadband.",
-          "low_demand_enabled": "Requires enabled CMS thermostat control and an upstream water sensor. Blocks only after the reduced setpoint is acknowledged and residual heat is exhausted.",
-          "residual_stop": "When CMS requests reduced heat, continue to use residual heat until this temperature.",
-          "recovery_seconds": "Continuous clear time before restoring the saved running pumps. Unknown or active blockers reset this timer."
+          "enabled": "Off = monitor decisions only. On = CMS may stop pumps and restore the previously running pumps. Disabling while suspended retains the saved pump list; resolve it manually or re-enable when safe.",
+          "pumps": "Select only independently safe secondary pumps. CMS does not start pumps that were already off when protection began."
+        },
+        "sections": {
+          "defrost_protection": {
+            "name": "1. Defrost protection",
+            "description": "Stop circulation while the outdoor unit defrosts. Clear only when normal operation is reported.",
+            "data": {
+              "defrost_sensor": "Defrost status entity",
+              "defrost_active": "State that stops circulation",
+              "defrost_inactive": "State that clears defrost protection"
+            },
+            "data_description": {
+              "defrost_sensor": "Leave empty to disable defrost protection.",
+              "defrost_active": "Exact raw state from Developer Tools, e.g. Defrost.",
+              "defrost_inactive": "Exact raw state, e.g. Normal. Any other state is treated as unknown."
+            }
+          },
+          "dhw_protection": {
+            "name": "2. Domestic hot water (DHW) protection",
+            "description": "Stop circulation while the heat pump produces domestic hot water, even if a defrost finishes during that time.",
+            "data": {
+              "dhw_sensor": "DHW production status entity",
+              "dhw_active": "State that stops circulation",
+              "dhw_inactive": "State that clears DHW protection"
+            },
+            "data_description": {
+              "dhw_sensor": "Select an entity that tracks actual DHW production. A Force DHW switch may indicate a request only; verify its history covers scheduled production. Read-only; leave empty to disable.",
+              "dhw_active": "Exact raw state during DHW production, e.g. on.",
+              "dhw_inactive": "Exact raw state when DHW is not running, e.g. off."
+            }
+          },
+          "water_source": {
+            "name": "3. Shared water temperature measurement",
+            "description": "Required only for the two optional temperature protections below.",
+            "data": {
+              "water_sensor": "Heating supply water temperature sensor"
+            },
+            "data_description": {
+              "water_sensor": "Both temperature protections use this same sensor. It must reflect space-heating water even when secondary pumps are off. A heat pump feed sensor may measure DHW water during DHW; a room pipe sensor may measure stagnant water when pumps stop. Verify before enabling either rule."
+            }
+          },
+          "cold_protection": {
+            "name": "4. Cold water protection — any cause",
+            "description": "An independent minimum water temperature with separate stop and restart thresholds. Example: stop at 26°C, stay stopped at 27–28°C, clear at 29°C.",
+            "data": {
+              "cold_enabled": "Stop circulation when water is too cold",
+              "cold_stop": "Stop pumps at or below",
+              "cold_resume": "Allow restart at or above"
+            },
+            "data_description": {
+              "cold_enabled": "Independent last-resort protection, regardless of demand, compressor activity or why the water cooled. Off ignores both thresholds below.",
+              "cold_stop": "Example: at 26°C or colder, stop circulation immediately. This is not a calibrated crossover temperature.",
+              "cold_resume": "Example: after stopping at 26°C, remain blocked at 27–28°C; clear at 29°C or warmer. After a reload in this range, wait for the restart threshold. Other protections and the restart delay still apply."
+            }
+          },
+          "low_demand_protection": {
+            "name": "5. Low heating demand — use remaining heat",
+            "description": "When CMS requests reduced heating, keep circulating useful warm water until the residual heat threshold is reached. This is not a compressor-stop detector or the cold-water protection.",
+            "data": {
+              "low_demand_enabled": "Stop circulation when heating demand is low and water has cooled",
+              "residual_stop": "Stop pumps when remaining heat falls to or below"
+            },
+            "data_description": {
+              "low_demand_enabled": "Only applies when CMS heat pump control is enabled, CMS requests reduced heating, and the thermostat acknowledges that target. Off ignores the threshold below.",
+              "residual_stop": "Example: with reduced heating requested, keep circulating above 30°C to use stored heat; stop at 30°C or below. When CMS requests normal or boosted heating, this rule clears even if water is still cold. Cold-water protection is separate. This rule does not have its own temperature hysteresis."
+            }
+          },
+          "restart_policy": {
+            "name": "6. Restart after all protections clear",
+            "description": "One common restart delay for all protections. An individual rule clearing never overrides another active rule.",
+            "data": {
+              "recovery_seconds": "Wait before restarting pumps"
+            },
+            "data_description": {
+              "recovery_seconds": "Applies after any suspension, not before stopping. All configured protections must remain clear and known for this many seconds. Any active or unknown protection resets the timer. CMS restores only the saved running pumps; periodic checks may add a short delay."
+            }
+          }
         }
       }
     },
