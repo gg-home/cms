@@ -74,8 +74,7 @@ class CirculationController:
         if self._running:
             return
         self._running = True
-        sources = {self.settings[key] for key in ("defrost_sensor", "dhw_sensor", "water_sensor")
-                   if self.settings[key]} | set(self.settings["pumps"])
+        sources = self._source_entities()
         if sources:
             self._unsubscribers.append(async_track_state_change_event(
                 self.hass, sources, self._schedule))
@@ -83,6 +82,10 @@ class CirculationController:
         self._unsubscribers.append(async_track_time_interval(
             self.hass, self._schedule, timedelta(seconds=15)))
         self._schedule()
+
+    def _source_entities(self):
+        return {self.settings[key] for key in ("defrost_sensor", "dhw_sensor", "water_sensor")
+                if self.settings[key]} | set(self.settings["pumps"])
 
     @callback
     def _schedule(self, *_):

@@ -25,7 +25,7 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
         for rooms in ([], [{"key": "room"}]):
             flow = SimpleNamespace(rooms=rooms, async_show_menu=lambda **kw: kw)
             result = await namespace["async_step_init"](flow)
-            expected = ["demand_model", "heat_pump_control", "circulation_control", "add_room"]
+            expected = ["demand_model", "heat_pump_control", "circulation_control", "circulation_circuits", "add_room"]
             if rooms:
                 expected.extend(["edit_room", "remove_room"])
             self.assertEqual(result["step_id"], "init")
@@ -125,7 +125,8 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                     "dhw_active": "on", "dhw_inactive": "off",
                     "water_sensor": "sensor.water", "cold_enabled": False,
                     "cold_stop": 25, "cold_resume": 28, "low_demand_enabled": True,
-                    "residual_stop": 31, "recovery_seconds": 45}
+                    "residual_stop": 31, "recovery_seconds": 45,
+                    "recovery_sensor": "sensor.feed", "post_dhw_seconds": 120}
         nested = {key: original[key] for key in ("enabled", "pumps")}
         for group, fields in groups.items():
             nested[group] = {key: original[key] for key in fields}

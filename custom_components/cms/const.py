@@ -9,6 +9,10 @@ GLOBAL_ID = "cms_heating_demand"
 HUB_KEYS = ("heating_demand", *(f"demand_{key}" for key in MODELS),
             "thermostat_offset", "thermostat_reference", "thermostat_target", "control_status")
 
+def circuit_uid(pump):
+    return f"cms_circulation_{pump.split('.', 1)[-1]}_allowed"
+
+
 def hub_uid(key):
     return GLOBAL_ID if key == "heating_demand" else f"cms_hub_{key}"
 

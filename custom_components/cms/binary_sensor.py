@@ -1,12 +1,14 @@
 """Independent blocker sensors and aggregate circulation permission."""
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.helpers.device_registry import DeviceInfo, DeviceEntryType
-from .const import DOMAIN, CIRCULATION_KEYS
+from .const import DOMAIN, CIRCULATION_KEYS, circuit_uid
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([CirculationSensor(entry.runtime_data.circulation, key)
-                        for key in CIRCULATION_KEYS])
+    controller = entry.runtime_data.circulation
+    async_add_entities([CirculationSensor(controller, key) for key in CIRCULATION_KEYS]
+                       + [CircuitPermission(controller, pump)
+                          for pump in getattr(controller, "circuits", {})])
 
 
 class CirculationSensor(BinarySensorEntity):
@@ -41,7 +43,40 @@ class CirculationSensor(BinarySensorEntity):
                 "control_enabled": c.settings["enabled"], "status": c.status,
                 "saved_pumps": c.snapshot, "snapshot_pumps": c.snapshot_pumps,
                 "water_temperature": c.water,
-                "last_error": c.error}
+                "last_error": c.error,
+                "circuits": getattr(c, "details", {})}
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.controller.subscribe(self.async_write_ha_state))
+
+class CircuitPermission(BinarySensorEntity):
+    """Permission and diagnostic state of an individual secondary pump."""
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Circulation Allowed"
+
+    def __init__(self, controller, pump):
+        self.controller = controller
+        self.pump = pump
+        self._attr_unique_id = circuit_uid(pump)
+        self.entity_id = "binary_sensor." + self._attr_unique_id
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, "circuit:" + pump)},
+            name="CMS " + controller.circuits[pump]["name"],
+            manufacturer="CMS", entry_type=DeviceEntryType.SERVICE)
+
+    @property
+    def is_on(self):
+        return self.controller.details[self.pump]["allowed"]
+
+    @property
+    def available(self):
+        return self.is_on is not None
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.controller.details[self.pump])
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()

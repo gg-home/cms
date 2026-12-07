@@ -1,5 +1,6 @@
 """Pure circulation settings and blocker evaluation; no Home Assistant dependencies."""
 from .model import numeric
+from .circuit_policy import validate_circuits
 
 BLOCKERS = ("defrost", "dhw", "low_demand", "cold_water")
 STATE_SOURCE_DOMAINS = {
@@ -12,6 +13,7 @@ DEFAULTS = {
     "dhw_sensor": None, "dhw_active": "on", "dhw_inactive": "off",
     "water_sensor": None, "cold_enabled": False, "cold_stop": 26.0, "cold_resume": 29.0,
     "low_demand_enabled": False, "residual_stop": 30.0, "recovery_seconds": 30,
+    "recovery_sensor": None, "post_dhw_seconds": 120,
 }
 
 
@@ -25,10 +27,10 @@ def validate(settings):
         not isinstance(pump, str) or not pump.startswith("switch.") for pump in pumps
     ):
         return "invalid_pumps"
-    if settings["enabled"] and (not pumps or not any((
+    if settings["enabled"] and (not pumps or ("circuits" not in settings and not any((
         settings["defrost_sensor"], settings["dhw_sensor"],
         settings["cold_enabled"], settings["low_demand_enabled"],
-    ))):
+    )))):
         return "missing_circulation_configuration"
     for key, domains in STATE_SOURCE_DOMAINS.items():
         source = settings[key + "_sensor"]
@@ -41,6 +43,8 @@ def validate(settings):
             if (not active or not inactive or active == inactive
                     or any(v in ("unknown", "unavailable") for v in (active, inactive))):
                 return "invalid_circulation_states"
+    if "circuits" in settings:
+        return validate_circuits(settings)
     if (settings["cold_enabled"] or settings["low_demand_enabled"]) and not settings["water_sensor"]:
         return "missing_water_sensor"
     stop, resume, residual, delay = (
