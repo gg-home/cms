@@ -195,3 +195,18 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                 for key in fields:
                     self.assertTrue(resources[f"{section_prefix}.data.{key}"])
                     self.assertTrue(resources[f"{section_prefix}.data_description.{key}"])
+
+    def test_circulation_documentation_uses_exact_ui_labels(self):
+        readme = (ROOT.parents[1] / "README.md").read_text(encoding="utf-8")
+        for step_id in ("circulation_control", "circulation_circuit"):
+            step = self.steps[step_id]
+            groups = [step, *[group for group in step.get("sections", {}).values()
+                              if not group["name"].startswith("Legacy")]]
+            for group in groups:
+                for label in group.get("data", {}).values():
+                    with self.subTest(step=step_id, label=label):
+                        self.assertIn(f"| {label} |", readme)
+        circuit = self.steps["circulation_circuit"]["sections"]
+        self.assertEqual(circuit["local_cold"]["data"]["cold_stop"], "Cold water stop temperature")
+        self.assertEqual(circuit["local_low_demand"]["data"]["residual_stop"], "Low demand stop temperature")
+        self.assertEqual(circuit["local_recovery"]["data"]["restart_feed"], "Restart feed temperature")

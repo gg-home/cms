@@ -117,24 +117,24 @@
         }
       },
       "circulation_control": {
-        "title": "Secondary circulation control",
-        "description": "Configure the pumps managed by CMS, global defrost/DHW protections and the shared heat-source recovery sensor. Use Configure individual circulation circuits to assign each pump its own local water sensor and thresholds. Existing installations retain shared temperature control until the first circuit is saved; legacy shared settings are hidden after migration. Start in monitor mode, verify independent primary circulation and sufficient water volume, and disable competing pump automations.",
+        "title": "Circulation control — global settings",
+        "description": "Configure Automatic pump control, Secondary circulation pumps, Defrost protection, DHW protection and Shared recovery. Then open Configure individual circulation circuits to set each pump's local temperature and thresholds. Existing installations retain shared temperature control until the first circuit is saved; legacy shared settings are hidden after migration. Verify independent primary flow and water volume before enabling Automatic pump control.",
         "data": {
-          "enabled": "Automatically stop and restore circulation pumps",
-          "pumps": "Secondary heating circulation pumps"
+          "enabled": "Automatic pump control",
+          "pumps": "Secondary circulation pumps"
         },
         "data_description": {
-          "enabled": "Off = monitor decisions only. On = CMS may stop pumps and restore the previously running pumps. Disabling while suspended retains the saved pump list; resolve it manually or re-enable when safe.",
-          "pumps": "Select only independently safe secondary pumps. CMS does not start pumps that were already off when protection began."
+          "enabled": "Off: monitor only. On: CMS stops pumps when a protection applies and restores only pumps that were previously running. If turned off during suspension, the saved state is retained; resolve it manually or re-enable when safe.",
+          "pumps": "Select only secondary circulation pumps that can safely operate independently of the heat pump primary circuit. Disable competing pump automations."
         },
         "sections": {
           "defrost_protection": {
-            "name": "1. Defrost protection",
+            "name": "Defrost protection",
             "description": "Stop circulation while the outdoor unit defrosts. Clear only when normal operation is reported.",
             "data": {
-              "defrost_sensor": "Defrost status entity",
-              "defrost_active": "State that stops circulation",
-              "defrost_inactive": "State that clears defrost protection"
+              "defrost_sensor": "Defrost status sensor",
+              "defrost_active": "Defrost active state",
+              "defrost_inactive": "Defrost inactive state"
             },
             "data_description": {
               "defrost_sensor": "Leave empty to disable defrost protection.",
@@ -143,12 +143,12 @@
             }
           },
           "dhw_protection": {
-            "name": "2. Domestic hot water (DHW) protection",
+            "name": "DHW protection",
             "description": "Stop circulation while the heat pump produces domestic hot water, even if a defrost finishes during that time.",
             "data": {
-              "dhw_sensor": "DHW production status entity",
-              "dhw_active": "State that stops circulation",
-              "dhw_inactive": "State that clears DHW protection"
+              "dhw_sensor": "DHW status entity",
+              "dhw_active": "DHW active state",
+              "dhw_inactive": "DHW inactive state"
             },
             "data_description": {
               "dhw_sensor": "Select an entity that tracks actual DHW production. A Force DHW switch may indicate a request only; verify its history covers scheduled production. Read-only; leave empty to disable.",
@@ -157,10 +157,10 @@
             }
           },
           "water_source": {
-            "name": "Legacy shared water temperature (until independent circuits are configured)",
+            "name": "Legacy shared water temperature",
             "description": "Required only for the two optional temperature protections below.",
             "data": {
-              "water_sensor": "Heating supply water temperature sensor"
+              "water_sensor": "Shared circuit water temperature sensor"
             },
             "data_description": {
               "water_sensor": "Both temperature protections use this same sensor. It must reflect space-heating water even when secondary pumps are off. A heat pump feed sensor may measure DHW water during DHW; a room pipe sensor may measure stagnant water when pumps stop. Verify before enabling either rule."
@@ -170,9 +170,9 @@
             "name": "Legacy shared cold water protection",
             "description": "An independent minimum water temperature with separate stop and restart thresholds. Example: stop at 26°C, stay stopped at 27–28°C, clear at 29°C.",
             "data": {
-              "cold_enabled": "Stop circulation when water is too cold",
-              "cold_stop": "Stop pumps at or below",
-              "cold_resume": "Allow restart at or above"
+              "cold_enabled": "Enable cold water protection",
+              "cold_stop": "Cold water stop temperature",
+              "cold_resume": "Cold water restart temperature"
             },
             "data_description": {
               "cold_enabled": "Independent last-resort protection, regardless of demand, compressor activity or why the water cooled. Off ignores both thresholds below.",
@@ -181,11 +181,11 @@
             }
           },
           "low_demand_protection": {
-            "name": "Legacy shared low-demand protection",
+            "name": "Legacy shared low demand protection",
             "description": "When CMS requests reduced heating, keep circulating useful warm water until the residual heat threshold is reached. This is not a compressor-stop detector or the cold-water protection.",
             "data": {
-              "low_demand_enabled": "Stop circulation when heating demand is low and water has cooled",
-              "residual_stop": "Stop pumps when remaining heat falls to or below"
+              "low_demand_enabled": "Enable low demand protection",
+              "residual_stop": "Low demand stop temperature"
             },
             "data_description": {
               "low_demand_enabled": "Only applies when CMS heat pump control is enabled, CMS requests reduced heating, and the thermostat acknowledges that target. Off ignores the threshold below.",
@@ -193,34 +193,34 @@
             }
           },
           "restart_policy": {
-            "name": "Legacy shared restart timing",
+            "name": "Legacy shared restart",
             "description": "One common restart delay for all protections. An individual rule clearing never overrides another active rule.",
             "data": {
-              "recovery_seconds": "Wait before restarting pumps"
+              "recovery_seconds": "Restart delay"
             },
             "data_description": {
               "recovery_seconds": "Applies after any suspension, not before stopping. All configured protections must remain clear and known for this many seconds. Any active or unknown protection resets the timer. CMS restores only the saved running pumps; periodic checks may add a short delay."
             }
           },
           "feed_recovery": {
-            "name": "Heat source recovery (shared by independent circuits)",
-            "description": "Select a heat-source feed or buffer supply sensor that still measures available space-heating water when all secondary pumps stop. Only used in independent circuit mode.",
+            "name": "Shared recovery",
+            "description": "Heat source feed temperature sensor measures available space-heating water for restarting suspended circuits. These settings apply in independent circuit mode.",
             "data": {
-              "recovery_sensor": "Heat source recovery temperature sensor",
-              "post_dhw_seconds": "Wait after DHW ends before considering restart"
+              "recovery_sensor": "Heat source feed temperature sensor",
+              "post_dhw_seconds": "Post-DHW delay"
             },
             "data_description": {
-              "recovery_sensor": "For example, the heat pump water feed sensor. Never use high DHW feed as proof of heating availability. Verify actual DHW status and the feed-to-circuit relationship while secondary pumps are off.",
-              "post_dhw_seconds": "Minimum settling time after DHW clears (also applied at startup if a DHW source is configured). Each circuit then needs its own continuous warm-feed recovery period."
+              "recovery_sensor": "Select the heat pump water feed sensor or a representative buffer supply sensor. The reading must remain meaningful while the secondary pumps are off. Hot DHW water is not proof of available space-heating water; verify the DHW status entity and the actual feed-to-circuit temperature relationship.",
+              "post_dhw_seconds": "Time after DHW ends before restart can be considered. Also applies at startup if a DHW status entity is configured. Each circuit's Restart delay follows this period."
             }
           }
         }
       },
       "circulation_circuits": {
-        "title": "Select circulation circuit",
-        "description": "Choose a configured secondary pump. Add or remove pumps under global circulation settings. Saving the first circuit explicitly switches CMS to independent pump control; existing shared thresholds are copied as starting values to each circuit. Verify each local sensor and configure the common heat-source recovery sensor first. Previously suspended pump states are retained.",
+        "title": "Configure individual circulation circuits",
+        "description": "Choose a secondary circulation pump. Manage Secondary circulation pumps under Circulation control — global settings. Saving the first circuit switches CMS to independent pump control; existing shared thresholds are copied as starting values. Verify each Circuit water temperature sensor and configure the Heat source feed temperature sensor first. Previously suspended pump states are retained.",
         "data": {
-          "pump": "Circulation circuit / pump"
+          "pump": "Circulation pump"
         },
         "data_description": {
           "pump": "Choose the secondary circulation pump whose local temperature and recovery settings you want to configure."
@@ -228,56 +228,56 @@
       },
       "circulation_circuit": {
         "title": "Configure circulation circuit",
-        "description": "Pump: {pump}. The local average water temperature determines when to stop. The shared heat-source feed temperature determines when this pump may restart. Defrost and DHW always block every pump. CMS restores only pumps it suspended while running. Allow enough time for warm water to reach the local sensors before evaluating recovery.",
+        "description": "Pump: {pump}. The Circuit water temperature sensor determines when to stop. The shared Heat source feed temperature sensor determines when to restart. Defrost protection and DHW protection always take precedence. Only previously running pumps are restored.",
         "data": {
           "name": "Circuit name",
-          "water_sensor": "Circuit average supply water temperature"
+          "water_sensor": "Circuit water temperature sensor"
         },
         "data_description": {
           "name": "A descriptive name, e.g. L2 Underfloor Heating.",
-          "water_sensor": "Select the average convector/floor supply temperature for this circuit. Used for stop decisions and recovery verification, not the warm-feed restart threshold."
+          "water_sensor": "Select the average supply water temperature for this circuit (e.g. the average of its room convector water sensors). Used for stopping the pump and verifying recovery, not for deciding when to attempt a restart."
         },
         "sections": {
           "local_cold": {
             "name": "Cold water protection",
-            "description": "Stop this pump when the local temperature becomes too low, whatever the cause.",
+            "description": "Stops this pump if Circuit water temperature reaches Cold water stop temperature, regardless of demand.",
             "data": {
-              "cold_enabled": "Enable cold water protection — any cause",
-              "cold_stop": "Stop at or below local water temperature"
+              "cold_enabled": "Enable cold water protection",
+              "cold_stop": "Cold water stop temperature"
             },
             "data_description": {
-              "cold_enabled": "Stops this pump if the circuit becomes too cold, regardless of demand.",
-              "cold_stop": "Illustrative value; determine the useful heat threshold experimentally."
+              "cold_enabled": "Off ignores Cold water stop temperature. On applies the threshold regardless of heating demand.",
+              "cold_stop": "Stop this pump at or below this temperature. Example: 26°C. Validate the threshold experimentally."
             }
           },
           "local_low_demand": {
-            "name": "Low heating demand protection",
-            "description": "Use remaining warm water when CMS requests reduced heating. This is separate from the general cold water protection. When enabled, this circuit's pump stops once its local water is too cool to justify continued circulation.",
+            "name": "Low demand protection",
+            "description": "Uses remaining warm water when CMS requests reduced heating. Separate from Cold water protection.",
             "data": {
-              "low_demand_enabled": "Stop this pump when reduced heating is requested and water has cooled",
-              "residual_stop": "Minimum useful circuit water temperature during reduced heating"
+              "low_demand_enabled": "Enable low demand protection",
+              "residual_stop": "Low demand stop temperature"
             },
             "data_description": {
-              "low_demand_enabled": "Only applies while CMS heat pump control is enabled and a reduced thermostat setpoint has been acknowledged. Normal or boosted heating is not blocked by this rule. Off ignores the temperature below.",
-              "residual_stop": "Example: with 30°C configured, this pump continues running above 30°C while CMS requests reduced heating, and stops at 30°C or below. It is the local circuit water temperature, not the room target or heat pump feed. During recovery under reduced demand, the shared feed must exceed this threshold plus the configured feed-to-circuit temperature drop."
+              "low_demand_enabled": "Only applies when CMS heat pump control is enabled and a reduced thermostat setpoint is acknowledged. Off ignores Low demand stop temperature.",
+              "residual_stop": "When reduced heating is acknowledged, stop at or below this circuit water temperature; continue above it. Example: 30°C. During reduced heating, recovery also requires feed above Low demand stop temperature + Feed-to-circuit temperature drop."
             }
           },
           "local_recovery": {
-            "name": "Restart and verify circulation",
-            "description": "Use the shared feed reading to decide when to restart, then check the local temperature after circulation has stabilized.",
+            "name": "Restart",
+            "description": "Use the Heat source feed temperature sensor to qualify restart; then use the Circuit water temperature sensor to verify recovery.",
             "data": {
-              "restart_feed": "Minimum heat-source feed temperature for restart",
-              "feed_margin": "Expected feed-to-circuit temperature drop",
-              "recovery_seconds": "Warm feed stability before restart",
-              "stabilization_seconds": "Allow water to circulate before checking local temperature",
-              "retry_seconds": "Wait after failed recovery before retrying"
+              "restart_feed": "Restart feed temperature",
+              "feed_margin": "Feed-to-circuit temperature drop",
+              "recovery_seconds": "Restart delay",
+              "stabilization_seconds": "Stabilization time",
+              "retry_seconds": "Retry delay"
             },
             "data_description": {
-              "restart_feed": "Restart only when the shared heat-source temperature reaches this value and global protections have cleared. Applies to any CMS suspension when a recovery sensor is configured.",
-              "feed_margin": "Used to require enough feed heat above the local cold/residual threshold. With residual threshold 30°C and a 1°C margin, feed must exceed 31°C during reduced heat.",
-              "recovery_seconds": "Continuous time for which all recovery conditions must be satisfied.",
-              "stabilization_seconds": "After restart, wait for local sensors to respond. Global defrost/DHW protections remain active. At the end, verify local temperatures and stop again if recovery failed. If local temperature protections are disabled, CMS can confirm restoration without waiting for local readings. An insufficient heat-source temperature can end a trial early.",
-              "retry_seconds": "Minimum pause after an unsuccessful recovery trial. Prevents rapid repeated restarting."
+              "restart_feed": "Minimum heat source feed temperature for restart. All other restart conditions still apply. If the Heat source feed temperature sensor is configured, this applies to any CMS suspension.",
+              "feed_margin": "Expected temperature drop from heat source feed to circuit supply. During reduced heating, the feed must exceed Low demand stop temperature + Feed-to-circuit temperature drop. With Cold water protection enabled, the feed must also reach at least Cold water stop temperature + Feed-to-circuit temperature drop.",
+              "recovery_seconds": "Continuous time for which all restart conditions must be satisfied before the pump starts.",
+              "stabilization_seconds": "After restart, allow water to circulate before checking the Circuit water temperature sensor. Defrost protection and DHW protection still take precedence. A cold or unavailable feed can end a temperature recovery trial early. If both temperature protections are disabled, local temperature stabilization is not required.",
+              "retry_seconds": "Minimum wait after an unsuccessful recovery trial before another attempt. Prevents repeated rapid pump cycling."
             }
           }
         }
