@@ -27,7 +27,7 @@ class CirculationCalculatorTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is required")
     def test_threshold_geometry_and_script_syntax(self):
         html = TOOL.read_text(encoding="utf-8")
-        scripts = re.findall(r"<script(?: [^>]*)?>([\\s\\S]*?)</script>", html)
+        scripts = re.findall(r"<script(?: [^>]*)?>([\s\S]*?)</script>", html)
         self.assertEqual(len(scripts), 2)
         subprocess.run(["node", "--check"], input="\n".join(scripts),
                        text=True, capture_output=True, check=True)
