@@ -54,8 +54,10 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(step["title"].strip())
                 self.assertTrue(step["description"].strip())
                 for key in fields:
-                    self.assertTrue(step["data"][key].strip())
-                    self.assertTrue(step["data_description"][key].strip())
+                    fields_by_group = [step, *step.get("sections", {}).values()]
+                    group = next(group for group in fields_by_group if key in group.get("data", {}))
+                    self.assertTrue(group["data"][key].strip())
+                    self.assertTrue(group["data_description"][key].strip())
 
     def test_options_writes_preserve_unrelated_settings(self):
         tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
@@ -99,3 +101,35 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
                       and n.name == "async_step_circulation_control")
         self.assertTrue(any(isinstance(n, ast.Name) and n.id == "STATE_SOURCE_DOMAINS"
                             for n in ast.walk(method)))
+
+    def test_circulation_sections_preserve_flat_settings(self):
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == "CIRCULATION_SECTIONS"
+                                  for t in n.targets))
+        method = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                      and n.name == "_flatten_circulation_form")
+        namespace = {}
+        exec(compile(ast.Module(body=[assignment, method], type_ignores=[]),
+                     "<circulation form>", "exec"), namespace)
+        groups = namespace["CIRCULATION_SECTIONS"]
+        sections = self.steps["circulation_control"]["sections"]
+        self.assertEqual(list(groups), list(sections))
+        for group, fields in groups.items():
+            self.assertEqual(set(fields), set(sections[group]["data"]))
+            self.assertTrue(sections[group]["name"])
+            self.assertTrue(sections[group]["description"])
+        original = {"enabled": True, "pumps": ["switch.pump"],
+                    "defrost_sensor": "sensor.defrost", "defrost_active": "Defrost",
+                    "defrost_inactive": "Normal", "dhw_sensor": "switch.dhw",
+                    "dhw_active": "on", "dhw_inactive": "off",
+                    "water_sensor": "sensor.water", "cold_enabled": False,
+                    "cold_stop": 25, "cold_resume": 28, "low_demand_enabled": True,
+                    "residual_stop": 31, "recovery_seconds": 45}
+        nested = {key: original[key] for key in ("enabled", "pumps")}
+        for group, fields in groups.items():
+            nested[group] = {key: original[key] for key in fields}
+        self.assertEqual(namespace["_flatten_circulation_form"](nested), original)
+        self.assertEqual(namespace["_flatten_circulation_form"](original), original)
+        del nested["dhw_protection"]["dhw_sensor"]
+        self.assertNotIn("dhw_sensor", namespace["_flatten_circulation_form"](nested))

@@ -3,6 +3,7 @@ import re
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
@@ -15,6 +16,23 @@ from .circulation_policy import STATE_SOURCE_DOMAINS, settings_from as circulati
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
+CIRCULATION_SECTIONS = {
+    "defrost_protection": ("defrost_sensor", "defrost_active", "defrost_inactive"),
+    "dhw_protection": ("dhw_sensor", "dhw_active", "dhw_inactive"),
+    "water_source": ("water_sensor",),
+    "cold_protection": ("cold_enabled", "cold_stop", "cold_resume"),
+    "low_demand_protection": ("low_demand_enabled", "residual_stop"),
+    "restart_policy": ("recovery_seconds",),
+}
+
+
+def _flatten_circulation_form(user_input):
+    """Translate presentation-only sections into the existing flat options."""
+    result = {key: value for key, value in user_input.items() if key not in CIRCULATION_SECTIONS}
+    for section_key, fields in CIRCULATION_SECTIONS.items():
+        values = user_input.get(section_key, {})
+        result.update({key: values[key] for key in fields if key in values})
+    return result
 
 
 def conflicts(hass, rooms, entry_id=None):
@@ -160,6 +178,7 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
         errors = {}
         sources = ("defrost_sensor", "dhw_sensor", "water_sensor")
         if user_input is not None:
+            user_input = _flatten_circulation_form(user_input)
             candidate = current | user_input | {k: user_input.get(k) or None for k in sources}
             candidate["pumps"] = user_input.get("pumps", [])
             registry = er.async_get(self.hass)
@@ -197,9 +216,31 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 min=0, max=90, step=0.1, unit_of_measurement="°C", mode=sel.NumberSelectorMode.BOX))
         schema[vol.Required("recovery_seconds")] = sel.NumberSelector(sel.NumberSelectorConfig(
             min=0, max=600, step=1, unit_of_measurement="s", mode=sel.NumberSelectorMode.BOX))
-        suggested = {k: v for k, v in (current if user_input is None else user_input).items() if v is not None}
+        # Sections are a presentation concern only: never store nested settings.
+        values = current if user_input is None else candidate
+        suggested = {k: v for k, v in values.items() if v is not None}
+        by_field = {field.schema: (field, validator) for field, validator in schema.items()}
+        form = dict(by_field[key] for key in ("enabled", "pumps"))
+        form = dict(self.add_suggested_values_to_schema(vol.Schema(form), suggested).schema)
+        collapsed = {
+            "defrost_protection": not values["defrost_sensor"],
+            "dhw_protection": not values["dhw_sensor"],
+            "water_source": not (values["water_sensor"] or values["cold_enabled"] or values["low_demand_enabled"]),
+            "cold_protection": not values["cold_enabled"],
+            "low_demand_protection": not values["low_demand_enabled"],
+            "restart_policy": False,
+        }
+        for group, fields in CIRCULATION_SECTIONS.items():
+            group_schema = vol.Schema(dict(by_field[key] for key in fields))
+            group_errors = [errors.pop(key) for key in fields if key in errors]
+            if group_errors:
+                errors[group] = group_errors[0]
+            form[vol.Required(group)] = section(
+                self.add_suggested_values_to_schema(group_schema, suggested),
+                {"collapsed": collapsed[group] and not errors and not group_errors},
+            )
         return self.async_show_form(step_id="circulation_control",
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), suggested), errors=errors)
+            data_schema=vol.Schema(form), errors=errors)
 
     async def async_step_add_room(self, user_input=None):
         errors = {}
