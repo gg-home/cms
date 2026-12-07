@@ -442,7 +442,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                             for item in runtime.activity.history))
 
     async def _independent_fixture(self, *, post_dhw=0, stability=0, grace=15,
-                                   cold_enabled=True, low_enabled=False, legacy_snapshot=False):
+                                   cold_enabled=True, legacy_snapshot=False):
         runtime, legacy, pumps, calls = await self._circulation_fixture()
         ns = types.SimpleNamespace
         self.states["sensor.feed"] = ns(state="32", attributes={"unit_of_measurement": "°C"})
@@ -456,7 +456,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         settings.update(recovery_sensor="sensor.feed", post_dhw_seconds=post_dhw,
                         circuits={pump: {
                             "name": f"L{idx}", "water_sensor": f"sensor.floor_water_{idx}",
-                            "cold_enabled": cold_enabled, "low_demand_enabled": low_enabled,
+                            "cold_enabled": cold_enabled,
                             "restart_feed": 31, "feed_margin": 1, "recovery_seconds": stability,
                             "stabilization_seconds": grace, "retry_seconds": 60,
                         } for idx, pump in enumerate(pumps)})
@@ -568,30 +568,6 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.data["cms.test.circulation"]["suspensions"], {})
         self.assertEqual(self.states[pumps[1]].state, "off")
 
-    async def test_independent_low_demand_feed_margin_and_unavailable_sensor(self):
-        runtime, controller, pumps, calls = await self._independent_fixture(low_enabled=True)
-        runtime.hub["enabled"] = True
-        runtime.control_offset = -1
-        runtime.control_status = "in_sync"
-        self.states["sensor.floor_water_0"].state = "29"
-        self.states["sensor.feed"].state = "31"
-        await controller.async_reconcile()
-        await controller.async_reconcile()
-        self.assertEqual(calls, [("turn_off", pumps[0])])
-        self.assertIn("low_demand", controller.details[pumps[0]]["active_blockers"])
-        self.states["sensor.feed"].state = "32"
-        self.states["sensor.floor_water_0"].state = "unavailable"
-        await controller.async_reconcile()
-        self.assertEqual(len(calls), 1)
-        self.assertIsNone(controller.details[pumps[0]]["allowed"])
-        self.states["sensor.floor_water_0"].state = "29"
-        self.states["sensor.feed"].state = "unavailable"
-        await controller.async_reconcile()
-        self.assertEqual(len(calls), 1)
-        self.states["sensor.feed"].state = "32"
-        await controller.async_reconcile()
-        self.assertEqual(calls[-1], ("turn_on", pumps[0]))
-
     async def test_independent_monitor_only_and_manual_stop_during_trial(self):
         runtime, controller, pumps, calls = await self._independent_fixture()
         self.states["sensor.floor_water_0"].state = "26"
@@ -631,3 +607,31 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await controller.async_reconcile()
         self.assertEqual(len(calls), 2)
         self.assertIsNone(controller.allowed)
+
+    async def test_independent_circulation_ignores_heating_demand_and_preserves_temperature_recovery(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        runtime.hub["enabled"] = True
+        runtime.control_offset = -1
+        runtime.control_status = "in_sync"
+        self.states["sensor.floor_water_0"].state = "29"
+        await controller.async_reconcile()
+        self.assertEqual(calls, [])
+        runtime.control_status = "pending"
+        await controller.async_reconcile()
+        self.assertEqual(calls, [])
+        self.states["sensor.floor_water_0"].state = "26"
+        self.states["sensor.feed"].state = "30"
+        await controller.async_reconcile()
+        self.assertEqual(calls, [("turn_off", pumps[0])])
+        self.assertIn("cold_water", controller.details[pumps[0]]["active_blockers"])
+        self.states["sensor.floor_water_0"].state = "unavailable"
+        self.states["sensor.feed"].state = "32"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 1)
+        self.states["sensor.floor_water_0"].state = "26"
+        self.states["sensor.feed"].state = "unavailable"
+        await controller.async_reconcile()
+        self.assertEqual(len(calls), 1)
+        self.states["sensor.feed"].state = "32"
+        await controller.async_reconcile()
+        self.assertEqual(calls[-1], ("turn_on", pumps[0]))

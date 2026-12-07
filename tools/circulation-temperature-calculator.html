@@ -39,12 +39,10 @@
 </section>
 <section class="panel" id="independentPanel" aria-labelledby="independent-heading" hidden>
 <div class="toolbar"><h2 id="independent-heading">Independent circuit simulator</h2><button type="button" id="independentReset">Reset</button></div>
-<p class="muted">This is the current independent circuit design: stop using the Circuit water temperature sensor and qualify restart using the Heat source feed temperature sensor.</p>
+<p class="muted">Stop using the Circuit water temperature sensor and qualify restart using the Heat source feed temperature sensor. The same temperature rule applies regardless of heating demand.</p>
 <fieldset class="settings"><legend>Configuration</legend>
 <label class="check"><input id="coldEnabled" type="checkbox" checked> Enable cold water protection</label>
 <div class="control"><label for="cold">Cold water stop temperature <output id="coldValue" for="cold">26°C</output></label><input id="cold" type="range" min="20" max="35" step="0.5" value="26"></div>
-<label class="check"><input id="lowEnabled" type="checkbox"> Enable low demand protection</label>
-<div class="control"><label for="low">Low demand stop temperature <output id="lowValue" for="low">30°C</output></label><input id="low" type="range" min="20" max="35" step="0.5" value="30"></div>
 <div class="grid">
 <div class="control"><label for="restart">Restart feed temperature <output id="restartValue" for="restart">31°C</output></label><input id="restart" type="range" min="25" max="40" step="0.5" value="31"></div>
 <div class="control"><label for="margin">Feed-to-circuit temperature drop <output id="marginValue" for="margin">1°C</output></label><input id="margin" type="range" min="0" max="5" step="0.5" value="1"></div>
@@ -52,7 +50,6 @@
 <fieldset class="settings"><legend>Simulated measurements and conditions</legend>
 <div class="control"><label for="local">Circuit water temperature sensor <output id="localValue" for="local">31.5°C</output></label><input id="local" type="range" min="18" max="40" step="0.5" value="31.5"></div>
 <div class="control"><label for="feed">Heat source feed temperature sensor <output id="feedValue" for="feed">32.5°C</output></label><input id="feed" type="range" min="18" max="60" step="0.5" value="32.5"></div>
-<label class="check"><input id="reduced" type="checkbox"> CMS reduced heating request acknowledged</label>
 <label class="check"><input id="defrost" type="checkbox"> Defrost active</label>
 <label class="check"><input id="dhw" type="checkbox"> DHW active</label>
 </fieldset>
@@ -74,15 +71,11 @@ function hysteresis(blocked, water, stop, restart) {
   return water <= stop ? true : water >= restart ? false : blocked;
 }
 function stopThreshold(c) {
-  const thresholds = [];
-  if (c.coldEnabled) thresholds.push(c.cold);
-  if (c.lowEnabled && c.reduced) thresholds.push(c.low);
-  return thresholds.length ? Math.max(...thresholds) : null;
+  return c.coldEnabled ? c.cold : null;
 }
 function recoveryThreshold(c) {
   const minimum = Math.max(c.restart, c.coldEnabled ? c.cold + c.margin : -Infinity);
-  const residual = c.lowEnabled && c.reduced ? c.low + c.margin : -Infinity;
-  return {value: Math.max(minimum, residual), strict: residual >= minimum};
+  return minimum;
 }
 function independentDecision(phase, c, complete = false) {
   if (c.coldEnabled && c.restart <= c.cold) return {phase, title:"Invalid configuration", reason:"Restart feed temperature must exceed Cold water stop temperature."};
@@ -90,20 +83,19 @@ function independentDecision(phase, c, complete = false) {
   const stop = stopThreshold(c);
   const tooCold = stop !== null && c.local <= stop;
   const recovery = recoveryThreshold(c);
-  const eligible = recovery.strict ? c.feed > recovery.value : c.feed >= recovery.value;
-  const wait = "Waiting for heat source feed " + (recovery.strict ? "above " : "at or above ") + recovery.value + "°C.";
+  const eligible = c.feed >= recovery;
+  const wait = "Waiting for heat source feed at or above " + recovery + "°C.";
   if (phase === "running") {
     return tooCold ? {phase:"suspended", title:"Circulation blocked", reason:"Circuit water reached " + stop + "°C or below."}
       : {phase:"running", title:"Circulation permitted", reason:stop === null ? "No local temperature stop condition is active." : "Circulation continues until circuit water drops to " + stop + "°C."};
   }
   if (phase === "suspended") {
     if (!eligible) return {phase:"suspended",title:"Circulation blocked",reason:wait};
-    if (!c.coldEnabled && !c.lowEnabled) return {phase:"running",title:"Circulation permitted",reason:"Restart temperature reached; no local temperature protection requires stabilization."};
+    if (!c.coldEnabled) return {phase:"running",title:"Circulation permitted",reason:"Restart temperature reached; no local temperature protection requires stabilization."};
     return {phase:"trial",title:"Recovery trial",reason:"Feed is warm enough. Allow water to reach the rooms, then complete stabilization."};
   }
   // Match the early feed-abort checks during a recovery trial, not the higher restart threshold.
-  if ((c.coldEnabled && c.feed <= c.cold+c.margin) ||
-      (c.lowEnabled && c.reduced && c.feed <= c.low+c.margin)) {
+  if (c.coldEnabled && c.feed <= c.cold+c.margin) {
     return {phase:"suspended",title:"Circulation blocked",reason:"Feed became too cold during recovery. A retry delay would apply."};
   }
   if (!complete) return {phase:"trial",title:"Recovery trial",reason:"Adjust the circuit water temperature to reflect arriving warm water, then complete stabilization."};
@@ -140,17 +132,17 @@ function renderLegacy(changed){
   marker("legacyGraph",pct(water,20,40));
   status("legacy",{phase:blocked?"suspended":"running",title:blocked?"Circulation blocked":"Circulation permitted",reason:blocked?"Waiting for water to reach "+restart+"°C.":"Circulation continues until water drops to "+stop+"°C."});
 }
-const independentNumbers=["cold","low","restart","margin","local","feed"];
-const independentChecks=["coldEnabled","lowEnabled","reduced","defrost","dhw"];
+const independentNumbers=["cold","restart","margin","local","feed"];
+const independentChecks=["coldEnabled","defrost","dhw"];
 function renderIndependent(complete=false){
   const c=Object.assign(Object.fromEntries(independentNumbers.map(id=>[id,read(id)])),Object.fromEntries(independentChecks.map(id=>[id,check(id)])));
   valueLabels(independentNumbers);
   const stop=stopThreshold(c),recovery=recoveryThreshold(c);
-  const a=stop===null?0:pct(stop,18,40),b=pct(recovery.value,18,60);
+  const a=stop===null?0:pct(stop,18,40),b=pct(recovery,18,60);
   region("localGraph",".cold",0,a);region("localGraph",".restart",a,100);marker("localGraph",pct(c.local,18,40));
   region("feedGraph",".cold",0,b);region("feedGraph",".restart",b,100);marker("feedGraph",pct(c.feed,18,60));
   set("localZone",stop===null?"No local temperature protection active.":"Stop at or below "+stop+"°C.");
-  set("feedZone","Feed requirement: "+(recovery.strict?"above ":"at or above ")+recovery.value+"°C. Global protections still take precedence.");
+  set("feedZone","Feed requirement: at or above "+recovery+"°C. Global protections still take precedence.");
   const result=independentDecision(phase,c,complete);
   phase=result.phase;status("independent",result);
   $("completeTrial").disabled=phase!=="trial"||result.title==="Invalid configuration";

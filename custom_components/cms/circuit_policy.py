@@ -4,10 +4,23 @@ from .model import numeric
 CIRCUIT_DEFAULTS = {
     "name": "", "water_sensor": None,
     "cold_enabled": False, "cold_stop": 26.0,
-    "low_demand_enabled": False, "residual_stop": 30.0,
     "restart_feed": 31.0, "feed_margin": 1.0,
     "recovery_seconds": 60, "stabilization_seconds": 180, "retry_seconds": 300,
 }
+
+
+def simplify_temperature_settings(settings):
+    """Retire the demand-dependent rule without discarding existing cold settings.
+
+    An installation that opted into low-demand-only protection keeps temperature
+    protection enabled using its already configured cold stop threshold (not the
+    former residual threshold). Never mutate the caller's saved configuration.
+    """
+    result = dict(settings)
+    if result.pop("low_demand_enabled", False):
+        result["cold_enabled"] = True
+    result.pop("residual_stop", None)
+    return result
 
 
 def circuit_settings(settings, pump):
@@ -18,14 +31,12 @@ def circuit_settings(settings, pump):
             "water_sensor": settings["water_sensor"],
             "cold_enabled": settings["cold_enabled"],
             "cold_stop": settings["cold_stop"],
-            "low_demand_enabled": settings["low_demand_enabled"],
-            "residual_stop": settings["residual_stop"],
             "restart_feed": settings["cold_resume"] if settings["cold_enabled"] else 31.0,
             "recovery_seconds": settings["recovery_seconds"],
         }
     configured = settings.get("circuits")
     saved = configured.get(pump, {}) if isinstance(configured, dict) else {}
-    return CIRCUIT_DEFAULTS | {"name": pump.split(".", 1)[-1]} | (saved if isinstance(saved, dict) else {})
+    return simplify_temperature_settings(CIRCUIT_DEFAULTS | {"name": pump.split(".", 1)[-1]} | (saved if isinstance(saved, dict) else {}))
 
 
 def independent_settings(settings):
@@ -35,7 +46,7 @@ def independent_settings(settings):
 
 
 def temperature_enabled(circuit):
-    return circuit["cold_enabled"] or circuit["low_demand_enabled"]
+    return circuit["cold_enabled"]
 
 
 def validate_circuits(settings):
@@ -61,7 +72,7 @@ def validate_circuits(settings):
             not isinstance(circuit["water_sensor"], str) or not circuit["water_sensor"].startswith("sensor.")
         ):
             return "invalid_circulation_source"
-        for key, low, high in (("cold_stop", 0, 90), ("residual_stop", 0, 90),
+        for key, low, high in (("cold_stop", 0, 90),
                                ("restart_feed", 0, 90), ("feed_margin", 0, 10),
                                ("recovery_seconds", 0, 600), ("stabilization_seconds", 15, 1800),
                                ("retry_seconds", 30, 3600)):
@@ -78,12 +89,12 @@ def validate_circuits(settings):
     return None
 
 
-def recovery_blockers(circuit, feed_configured, feed, local, hub_enabled, offset, status):
+def recovery_blockers(circuit, feed_configured, feed, local):
     """Recovery uses the heat source, not the stagnant circuit temperature.
 
     Require a known local sensor if temperature protection is configured; a cold
-    but valid local value does not prevent a recovery trial. Low-demand recovery
-    must have enough source heat to exceed the local residual threshold.
+    but valid local value does not prevent a recovery trial. Heating demand and
+    thermostat acknowledgement never affect circulation.
     """
     if temperature_enabled(circuit) and local is None:
         return {"recovery_feed": None}
@@ -94,13 +105,4 @@ def recovery_blockers(circuit, feed_configured, feed, local, hub_enabled, offset
     minimum = circuit["restart_feed"]
     if circuit["cold_enabled"]:
         minimum = max(minimum, circuit["cold_stop"] + circuit["feed_margin"])
-    result = {"recovery_feed": feed < minimum}
-    if circuit["low_demand_enabled"]:
-        if not hub_enabled or offset is None or status not in ("in_sync", "pending"):
-            result["low_demand"] = None
-        elif offset < 0:
-            result["low_demand"] = (feed <= circuit["residual_stop"] + circuit["feed_margin"]
-                                    if status == "in_sync" else None)
-        else:
-            result["low_demand"] = False
-    return result
+    return {"recovery_feed": feed < minimum}

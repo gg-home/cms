@@ -17,7 +17,6 @@ class CirculationCalculatorTests(unittest.TestCase):
         groups = strings["options"]["step"]["circulation_circuit"]["sections"]
         for group, key, field in (
             ("local_cold", "cold_stop", "cold"),
-            ("local_low_demand", "residual_stop", "low"),
             ("local_recovery", "restart_feed", "restart"),
         ):
             self.assertIn(f'<label for="{field}">{groups[group]["data"][key]}', html)
@@ -50,7 +49,7 @@ class CirculationCalculatorTests(unittest.TestCase):
         cases = """
 let blocked=false;
 const sequence=[31.5,27,26,27,28.5,29,27].map(w=>blocked=hysteresis(blocked,w,26,29));
-const c={coldEnabled:true,lowEnabled:false,cold:26,low:30,restart:31,margin:1,local:26,feed:30,reduced:false,defrost:false,dhw:false};
+const c={coldEnabled:true,cold:26,restart:31,margin:1,local:26,feed:30,defrost:false,dhw:false};
 const phases=[];
 let phase="running";
 function step(overrides={},complete=false){
@@ -60,13 +59,12 @@ function step(overrides={},complete=false){
 }
 step();step({local:28});step({feed:31});step({local:28});step({local:31},true);
 step({dhw:true,feed:54});step();step({dhw:false,feed:30});step({feed:32});step({local:26},true);
-const low={...c,lowEnabled:true,reduced:true,local:29,feed:31};
-console.log(JSON.stringify({sequence,phases,lowAt:independentDecision("suspended",low).phase,lowAbove:independentDecision("suspended",{...low,feed:31.5}).phase}));
+console.log(JSON.stringify({sequence,phases,feedAt:independentDecision("suspended",{...c,feed:31}).phase,feedBelow:independentDecision("suspended",{...c,feed:30.5}).phase}));
 """
         result = subprocess.run(["node", "-e", script + cases], text=True, capture_output=True, check=True)
         self.assertEqual(json.loads(result.stdout), {
             "sequence": [False, False, True, True, True, False, False],
             "phases": ["suspended", "suspended", "trial", "trial", "running",
                        "suspended", "suspended", "suspended", "trial", "suspended"],
-            "lowAt": "suspended", "lowAbove": "trial",
+            "feedAt": "trial", "feedBelow": "suspended",
         })

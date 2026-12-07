@@ -5,7 +5,7 @@ import logging
 from time import monotonic, time
 
 from .circulation import CirculationController
-from .circulation_policy import BLOCKERS, low_demand_blocker, permission, state_blocker, validate
+from .circulation_policy import BLOCKERS, permission, state_blocker, validate
 from .circuit_policy import circuit_settings, recovery_blockers, temperature_enabled
 
 _LOGGER = logging.getLogger(__name__)
@@ -115,16 +115,11 @@ class IndependentCirculationController(CirculationController):
         return {
             "cold_water": (None if local is None else local <= config["cold_stop"])
             if config["cold_enabled"] else False,
-            "low_demand": low_demand_blocker(
-                config["low_demand_enabled"], self.runtime.hub["enabled"],
-                self.runtime.control_offset, self.runtime.control_status,
-                local, config["residual_stop"]),
         }
 
     def _recovery(self, config, local, feed):
         return recovery_blockers(
             config, bool(self.settings["recovery_sensor"]), feed, local,
-            self.runtime.hub["enabled"], self.runtime.control_offset, self.runtime.control_status,
         ) | {"post_dhw": monotonic() < self._dhw_ready_at}
 
     def _view(self, pump, blocks, status, local, feed, *, error=None):
@@ -140,7 +135,6 @@ class IndependentCirculationController(CirculationController):
             "recovery_blockers": self._global() | recovery,
             "minimum_restart_feed": config["restart_feed"],
             "cold_stop_temperature": config["cold_stop"] if config["cold_enabled"] else None,
-            "residual_stop_temperature": config["residual_stop"] if config["low_demand_enabled"] else None,
             "previously_running": record["restore"] if record else None,
             "retry_after": record["retry_after"] if record else None,
             "last_error": error, "pump_state": self._state(pump),
@@ -256,8 +250,6 @@ class IndependentCirculationController(CirculationController):
             if temperature_enabled(config):
                 feed_too_cold = (feed is None or
                                  (config["cold_enabled"] and feed <= config["cold_stop"] + config["feed_margin"]))
-                if config["low_demand_enabled"] and self.runtime.control_offset is not None and self.runtime.control_offset < 0:
-                    feed_too_cold = feed_too_cold or feed is None or feed <= config["residual_stop"] + config["feed_margin"]
                 if feed_too_cold:
                     await self._stop_pump(pump, record, global_blocks | {"recovery_feed": True}, local, feed, failed=True)
                     return

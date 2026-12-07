@@ -9,7 +9,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 
 from .circulation_policy import (
-    BLOCKERS, cold_blocker, low_demand_blocker, permission, settings_from,
+    BLOCKERS, cold_blocker, permission, settings_from,
     state_blocker, validate,
 )
 
@@ -78,7 +78,6 @@ class CirculationController:
         if sources:
             self._unsubscribers.append(async_track_state_change_event(
                 self.hass, sources, self._schedule))
-        self._unsubscribers.append(self.runtime.subscribe(self._schedule))
         self._unsubscribers.append(async_track_time_interval(
             self.hass, self._schedule, timedelta(seconds=15)))
         self._schedule()
@@ -123,16 +122,12 @@ class CirculationController:
         if cold is not None:
             self._cold = cold
         self.blockers["cold_water"] = cold
-        self.blockers["low_demand"] = low_demand_blocker(
-            s["low_demand_enabled"], self.runtime.hub["enabled"],
-            self.runtime.control_offset, self.runtime.control_status,
-            self.water, s["residual_stop"])
         self.allowed = permission(self.blockers)
         if self.allowed is not True:
             self._clear_since = None
         elif self._clear_since is None:
             self._clear_since = monotonic()
-        if any((s["defrost_sensor"], s["dhw_sensor"], s["cold_enabled"], s["low_demand_enabled"])):
+        if any((s["defrost_sensor"], s["dhw_sensor"], s["cold_enabled"])):
             active = [k for k, v in self.blockers.items() if v is True]
             unknown = [k for k, v in self.blockers.items() if v is None]
             self.runtime.activity.publish(
