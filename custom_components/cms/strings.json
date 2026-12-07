@@ -32,12 +32,18 @@
         "description": "Choose an existing area. Sensor selection is not limited to that area.",
         "data": {
           "area_id": "Area"
+        },
+        "data_description": {
+          "area_id": "Choose the Home Assistant area to create a CMS room for."
         }
       },
       "edit_room": {
         "title": "Edit CMS room",
         "data": {
           "room": "Room"
+        },
+        "data_description": {
+          "room": "Choose an existing CMS room to edit."
         }
       },
       "room_details": {
@@ -57,7 +63,9 @@
           "air": "Optional air temperature input to the effective room temperature. Adjust its weight (default 1.0) and offset (default 0°C) on the CMS room device.",
           "floor": "Optional floor surface temperature input to the effective room temperature. Adjust its weight (default 1.1) and offset (default 0°C) on the CMS room device.",
           "convector_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand.",
-          "floor_mean_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand."
+          "floor_mean_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand.",
+          "name": "Display name of this room in CMS.",
+          "key": "Permanent identifier used for CMS entity IDs; cannot be changed after creation."
         }
       },
       "remove_room": {
@@ -66,6 +74,10 @@
         "data": {
           "room": "Room",
           "confirm": "Confirm removal"
+        },
+        "data_description": {
+          "room": "Choose the CMS room to remove. Original devices and sensors are not deleted.",
+          "confirm": "Confirm that you want to remove this room's CMS entities and stored tuning parameters."
         }
       },
       "demand_model": {
@@ -209,6 +221,9 @@
         "description": "Choose a configured secondary pump. Add or remove pumps under global circulation settings. Saving the first circuit explicitly switches CMS to independent pump control; existing shared thresholds are copied as starting values to each circuit. Verify each local sensor and configure the common heat-source recovery sensor first. Previously suspended pump states are retained.",
         "data": {
           "pump": "Circulation circuit / pump"
+        },
+        "data_description": {
+          "pump": "Choose the secondary circulation pump whose local temperature and recovery settings you want to configure."
         }
       },
       "circulation_circuit": {
@@ -237,14 +252,14 @@
           },
           "local_low_demand": {
             "name": "Low heating demand protection",
-            "description": "Use remaining heat while CMS requests reduced heating.",
+            "description": "Use remaining warm water when CMS requests reduced heating. This is separate from the general cold water protection. When enabled, this circuit's pump stops once its local water is too cool to justify continued circulation.",
             "data": {
-              "low_demand_enabled": "Enable low-demand residual heat protection",
-              "residual_stop": "Stop at or below local temperature when heating is reduced"
+              "low_demand_enabled": "Stop this pump when reduced heating is requested and water has cooled",
+              "residual_stop": "Minimum useful circuit water temperature during reduced heating"
             },
             "data_description": {
-              "low_demand_enabled": "Only applies when CMS requests reduced heat and its setpoint is acknowledged. Uses remaining heat until the local threshold is reached.",
-              "residual_stop": "Continue circulation above this temperature while heating is reduced."
+              "low_demand_enabled": "Only applies while CMS heat pump control is enabled and a reduced thermostat setpoint has been acknowledged. Normal or boosted heating is not blocked by this rule. Off ignores the temperature below.",
+              "residual_stop": "Example: with 30°C configured, this pump continues running above 30°C while CMS requests reduced heating, and stops at 30°C or below. It is the local circuit water temperature, not the room target or heat pump feed. During recovery under reduced demand, the shared feed must exceed this threshold plus the configured feed-to-circuit temperature drop."
             }
           },
           "local_recovery": {

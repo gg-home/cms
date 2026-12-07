@@ -147,3 +147,51 @@ class ConfigTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(group["data"]), fields)
             self.assertEqual(set(group["data_description"]), fields)
             self.assertTrue(group["description"])
+
+    def test_all_options_fields_have_english_labels_and_help(self):
+        for step_id, step in self.steps.items():
+            for section_id, group in [(None, step), *step.get("sections", {}).items()]:
+                with self.subTest(step=step_id, section=section_id):
+                    if section_id:
+                        self.assertTrue(group["name"].strip())
+                        self.assertNotEqual(group["name"], section_id)
+                        self.assertTrue(group["description"].strip())
+                    for key, label in group.get("data", {}).items():
+                        self.assertTrue(label.strip())
+                        self.assertNotEqual(label, key)
+                        self.assertTrue(group["data_description"][key].strip())
+
+    def test_circulation_translations_match_frontend_lookup_paths(self):
+        # Mirror Home Assistant options-flow frontend lookup:
+        # component.<domain>.options.step.<step>.sections.<section>.data.<field>
+        def flatten(data, prefix=""):
+            result = {}
+            for key, value in data.items():
+                path = f"{prefix}.{key}" if prefix else key
+                if isinstance(value, dict):
+                    result.update(flatten(value, path))
+                elif isinstance(value, str):
+                    result[path] = value
+            return result
+        english = json.loads((ROOT / "translations" / "en.json").read_text(encoding="utf-8"))
+        resources = flatten(english, "component.cms")
+        tree = ast.parse((ROOT / "config_flow.py").read_text(encoding="utf-8"))
+        for step, constant, direct in (
+            ("circulation_control", "CIRCULATION_SECTIONS", ("enabled", "pumps")),
+            ("circulation_circuit", "CIRCUIT_SECTIONS", ("name", "water_sensor")),
+        ):
+            assignment = next(node for node in tree.body if isinstance(node, ast.Assign)
+                              and any(isinstance(t, ast.Name) and t.id == constant
+                                      for t in node.targets))
+            sections = ast.literal_eval(assignment.value)
+            prefix = f"component.cms.options.step.{step}"
+            for key in direct:
+                self.assertTrue(resources[f"{prefix}.data.{key}"])
+                self.assertTrue(resources[f"{prefix}.data_description.{key}"])
+            for section, fields in sections.items():
+                section_prefix = f"{prefix}.sections.{section}"
+                self.assertTrue(resources[f"{section_prefix}.name"])
+                self.assertTrue(resources[f"{section_prefix}.description"])
+                for key in fields:
+                    self.assertTrue(resources[f"{section_prefix}.data.{key}"])
+                    self.assertTrue(resources[f"{section_prefix}.data_description.{key}"])

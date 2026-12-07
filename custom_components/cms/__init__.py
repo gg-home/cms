@@ -5,8 +5,10 @@ from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, 
 from .model import sensor_keys, parameter_keys
 from .runtime import Runtime
 from .independent_circulation import create_circulation_controller
+from .translation_cache import async_refresh_translations
 
 async def async_setup_entry(hass, entry):
+    await async_refresh_translations(hass)
     runtime = Runtime(hass, entry)
     await runtime.async_start()
     runtime.circulation = create_circulation_controller(runtime)
