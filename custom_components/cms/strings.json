@@ -288,7 +288,7 @@
       "invalid_circuits": "Each selected pump must have one circuit configuration.",
       "invalid_circuit_name": "Enter a circuit name.",
       "missing_circuit_temperature": "Cold water protection requires both a local circuit sensor and a shared heat-source recovery sensor. Configure the recovery sensor in global settings first.",
-      "circuit_entity_conflict": "An existing entity occupies a proposed circuit permission ID."
+      "circuit_entity_conflict": "An existing entity occupies a proposed circulation entity ID."
     },
     "abort": {
       "no_circulation_pumps": "Configure at least one secondary circulation pump in global settings first."
