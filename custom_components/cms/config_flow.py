@@ -8,7 +8,7 @@ from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import DOMAIN, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID, circuit_uid
+from .const import DOMAIN, HUB_KEYS, hub_uid, uid, ACTIVITY_ID, circulation_entity_specs
 from .model import sensor_keys, parameter_keys
 from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
@@ -51,13 +51,17 @@ def _flatten_circulation_form(user_input):
     return result
 
 
-def conflicts(hass, rooms, entry_id=None):
-    registry = er.async_get(hass)
+def conflicts(hass, rooms, entry_id=None, circulation=None):
     expected = [("sensor", hub_uid(key)) for key in HUB_KEYS] + [("sensor", ACTIVITY_ID)]
-    expected.extend(("binary_sensor", "cms_circulation_" + key) for key in CIRCULATION_KEYS)
+    expected.extend(circulation_entity_specs(circulation or {}))
     for room in rooms:
         expected.extend(("sensor", uid(room, key)) for key in sensor_keys(room))
         expected.extend(("number", uid(room, key)) for key in parameter_keys(room))
+    return _entity_conflict(hass, expected, entry_id)
+
+
+def _entity_conflict(hass, expected, entry_id):
+    registry = er.async_get(hass)
     for domain, unique_id in expected:
         entity_id = f"{domain}.{unique_id}"
         item = registry.async_get(entity_id)
@@ -212,14 +216,9 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
             for field in ("water_sensor", "recovery_sensor"):
                 if field in sources and candidate[field] and source_error(self.hass, candidate[field]):
                     errors[field] = "invalid_sensor"
-            if independent:
-                for pump in candidate["pumps"]:
-                    unique_id = circuit_uid(pump)
-                    item = registry.async_get("binary_sensor." + unique_id)
-                    if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
-                                      and item.unique_id == unique_id))
-                            or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
-                        errors["pumps"] = "circuit_entity_conflict"
+            if independent and _entity_conflict(
+                    self.hass, circulation_entity_specs(candidate), self.config_entry.entry_id):
+                errors["pumps"] = "circuit_entity_conflict"
             if error := validate_circulation(candidate):
                 errors["base"] = error
             controller = getattr(getattr(self.config_entry, "runtime_data", None), "circulation", None)
@@ -308,14 +307,8 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 errors["water_sensor"] = "invalid_sensor"
             if error := validate_circulation(candidate):
                 errors["base"] = error
-            registry = er.async_get(self.hass)
-            for managed in candidate["pumps"]:
-                unique_id = circuit_uid(managed)
-                item = registry.async_get("binary_sensor." + unique_id)
-                if ((item and not (item.platform == DOMAIN and item.config_entry_id == self.config_entry.entry_id
-                                  and item.unique_id == unique_id))
-                        or (item is None and self.hass.states.get("binary_sensor." + unique_id) is not None)):
-                    errors["base"] = "circuit_entity_conflict"
+            if _entity_conflict(self.hass, circulation_entity_specs(candidate), self.config_entry.entry_id):
+                errors["base"] = "circuit_entity_conflict"
             if not errors:
                 return self._save_options(circulation=candidate)
         schema = {
@@ -411,7 +404,8 @@ class CMSOptionsFlow(config_entries.OptionsFlowWithReload):
                 errors["floor"] = "duplicate_sensor"
             if not errors:
                 candidate = [new if r["key"] == self._editing else r for r in self.rooms] if self._editing else others + [new]
-                if conflict := conflicts(self.hass, candidate, self.config_entry.entry_id):
+                if conflict := conflicts(self.hass, candidate, self.config_entry.entry_id,
+                                         circulation_settings(self.config_entry.options)):
                     errors["base"] = "entity_conflict"
                     placeholders["conflict"] = conflict
                 else:

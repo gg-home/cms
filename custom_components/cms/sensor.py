@@ -3,12 +3,19 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, Sen
 from homeassistant.const import UnitOfTemperature, PERCENTAGE
 from .entity import CMSEntity
 from .model import sensor_keys, ROLES
-from .const import HUB_KEYS, ACTIVITY_ID, DOMAIN
+from .const import HUB_KEYS, ACTIVITY_ID, DOMAIN, CIRCULATION_STATUS_ID
 from homeassistant.helpers.device_registry import DeviceInfo, DeviceEntryType
+from .circulation_diagnostics import circulation_diagnostics
 
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
-    async_add_entities([ActivitySensor(runtime.activity)] + [CMSSensor(runtime, None, key) for key in HUB_KEYS] + [CMSSensor(runtime, room, key) for room in runtime.rooms.values() for key in sensor_keys(room)])
+    entities = ([ActivitySensor(runtime.activity)]
+                + [CMSSensor(runtime, None, key) for key in HUB_KEYS]
+                + [CMSSensor(runtime, room, key) for room in runtime.rooms.values()
+                   for key in sensor_keys(room)])
+    if "circuits" in runtime.circulation.settings:
+        entities.append(CirculationStatusSensor(runtime.circulation))
+    async_add_entities(entities)
 
 class CMSSensor(CMSEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -119,3 +126,31 @@ class ActivitySensor(SensorEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(self.activity.subscribe(self.async_write_ha_state))
+
+
+class CirculationStatusSensor(SensorEntity):
+    """Describe the circulation controller without an ambiguous all-pumps boolean."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_unique_id = CIRCULATION_STATUS_ID
+    _attr_name = "Status"
+    _attr_icon = "mdi:pump"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "circulation")}, name="CMS Circulation",
+                                   manufacturer="CMS", entry_type=DeviceEntryType.SERVICE)
+    entity_id = "sensor." + CIRCULATION_STATUS_ID
+
+    def __init__(self, controller):
+        self.controller = controller
+
+    @property
+    def native_value(self):
+        return self.controller.status
+
+    @property
+    def extra_state_attributes(self):
+        return circulation_diagnostics(self.controller)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.controller.subscribe(self.async_write_ha_state))

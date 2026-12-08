@@ -1,7 +1,7 @@
 """CMS config-entry lifecycle."""
 from homeassistant.helpers import entity_registry as er, device_registry as dr
 from homeassistant.helpers.storage import Store
-from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid, CIRCULATION_KEYS, ACTIVITY_ID, circuit_uid
+from .const import DOMAIN, PLATFORMS, HUB_KEYS, hub_uid, uid, ACTIVITY_ID, circulation_entity_specs
 from .model import sensor_keys, parameter_keys
 from .runtime import Runtime
 from .independent_circulation import create_circulation_controller
@@ -16,10 +16,8 @@ async def async_setup_entry(hass, entry):
     entry.runtime_data = runtime
     entry.async_on_unload(runtime.stop)
     # Remove only obsolete entities owned by this entry; never touch entities owned by another integration.
-    expected = {hub_uid(key) for key in HUB_KEYS} | {ACTIVITY_ID} | {
-        'cms_circulation_' + key for key in CIRCULATION_KEYS
-    }
-    expected.update(circuit_uid(pump) for pump in getattr(runtime.circulation, 'circuits', {}))
+    expected = {hub_uid(key) for key in HUB_KEYS} | {ACTIVITY_ID}
+    expected.update(unique_id for _, unique_id in circulation_entity_specs(runtime.circulation.settings))
     for room in runtime.rooms.values():
         expected.update(uid(room, key) for key in sensor_keys(room) + parameter_keys(room))
     registry = er.async_get(hass)

@@ -174,10 +174,15 @@ Until the first individual circuit is saved, existing installations retain the s
 
 Low demand protection and Low demand stop temperature are removed from circulation configuration. The heat pump thermostat demand model is unchanged. Existing Cold water stop temperature, restart thresholds, temperature sources, delays, pumps and saved suspensions are retained. For a configuration with only the former low-demand protection enabled, CMS enables Cold water protection using its already configured Cold water stop temperature (not the obsolete residual threshold). This makes that protection apply regardless of demand; review it in monitor mode before resuming automatic control. If both were disabled, Cold water protection stays disabled. Obsolete option values are ignored on load and removed from circulation options on the next configuration save. Existing entity IDs are retained.
 
+### Entity cleanup in 1.4.1
+
+`binary_sensor.cms_circulation_block_low_demand` is removed in every mode. In independent circuit mode, `binary_sensor.cms_circulation_allowed` and `binary_sensor.cms_circulation_block_cold_water` are also removed: use each circuit's permission and diagnostic attributes instead. System-wide diagnostics move to `sensor.cms_circulation_status`. CMS removes only obsolete entities owned by its own config entry on setup/reload. Room entities, pump selections, saved suspension records and control policies are unchanged. Review any external dashboard, template or automation references to the retired entities before upgrading. Existing recorder history is not explicitly purged by CMS.
+
 ### Diagnostics and reliability
 
-- `binary_sensor.cms_circulation_block_defrost`, `block_dhw`, `block_low_demand`, `block_cold_water` (same prefix) expose individual protection decisions. The retired `block_low_demand` entity remains OFF for compatibility with dashboards and automations; it no longer participates in decisions.
-- `binary_sensor.cms_circulation_allowed` retains its ID. In independent mode it reports whether all circuits permit circulation (false if any circuit is blocked, unavailable if none is blocked but any is unknown). The water-temperature attribute is the shared feed reading.
+- `binary_sensor.cms_circulation_block_defrost` and `binary_sensor.cms_circulation_block_dhw` expose global protection decisions.
+- `sensor.cms_circulation_status` (independent circuit mode) reports controller status, including active/unknown blockers, saved pump states, last error, shared feed temperature and circuit details. It is not a pump switch or a circulation permission.
+- Legacy shared-controller mode retains `binary_sensor.cms_circulation_allowed` and `binary_sensor.cms_circulation_block_cold_water` until independent circuits are configured.
 - `binary_sensor.cms_circulation_<switch_object_id>_allowed` exposes per-pump decisions, temperatures, suspension and retry status. Each circuit has its own logical device.
 - `sensor.cms_activity` reports significant changes and the most recent 30 messages in memory. Long-term CMS Activity entries use the Home Assistant Logbook and Recorder. Repeated identical outcomes are suppressed.
 
