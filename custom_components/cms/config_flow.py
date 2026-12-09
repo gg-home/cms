@@ -111,7 +111,7 @@ class CMSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if conflict:
             return self.async_abort(reason="entity_conflict", description_placeholders={"entity_id": conflict})
         if user_input is not None:
-            return self.async_create_entry(title="CMS", data={})
+            return self.async_create_entry(title="gg-cms", data={})
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     @staticmethod

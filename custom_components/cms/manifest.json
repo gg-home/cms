@@ -1,6 +1,6 @@
 {
   "domain": "cms",
-  "name": "CMS - Climate Management System",
+  "name": "gg-cms",
   "version": "1.4.1",
   "config_flow": true,
   "integration_type": "hub",
