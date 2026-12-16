@@ -10,7 +10,7 @@ def circulation_diagnostics(controller):
         "status": controller.status,
         "saved_pumps": controller.snapshot,
         "snapshot_pumps": controller.snapshot_pumps,
-        "water_temperature": controller.water,
+        "operating_mode": controller.mode,
         "last_error": controller.error,
         "circuits": getattr(controller, "details", {}),
     }

@@ -17,8 +17,6 @@ diagnostics = importlib.import_module(package.__name__ + ".circulation_diagnosti
 class CirculationEntitiesTests(unittest.TestCase):
     def test_shared_mode_retains_necessary_entities(self):
         self.assertEqual(set(const.circulation_entity_specs({})), {
-            ("binary_sensor", "cms_circulation_allowed"),
-            ("binary_sensor", "cms_circulation_block_cold_water"),
             ("binary_sensor", "cms_circulation_block_defrost"),
             ("binary_sensor", "cms_circulation_block_dhw"),
         })
@@ -38,16 +36,16 @@ class CirculationEntitiesTests(unittest.TestCase):
 
     def test_diagnostics_preserved(self):
         controller = types.SimpleNamespace(
-            blockers={"defrost": False, "dhw": None, "cold_water": True},
+            blockers={"defrost": False, "dhw": None},
             settings={"enabled": True}, status="independent_suspensions",
             snapshot=["switch.a"], snapshot_pumps=["switch.a", "switch.b"],
-            water=29, error=None, details={"switch.a": {"allowed": False}},
+            mode="Heating", error=None, details={"switch.a": {"allowed": False}},
         )
         self.assertEqual(diagnostics.circulation_diagnostics(controller), {
-            "active_blockers": ["cold_water"], "unknown_blockers": ["dhw"],
+            "active_blockers": [], "unknown_blockers": ["dhw"],
             "control_enabled": True, "status": "independent_suspensions",
             "saved_pumps": ["switch.a"], "snapshot_pumps": ["switch.a", "switch.b"],
-            "water_temperature": 29, "last_error": None,
+            "operating_mode": "Heating", "last_error": None,
             "circuits": {"switch.a": {"allowed": False}},
         })
 

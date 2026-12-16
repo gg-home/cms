@@ -22,8 +22,7 @@
           "add_room": "Add room",
           "edit_room": "Edit room",
           "remove_room": "Remove room",
-          "circulation_control": "Circulation control — global settings",
-          "circulation_circuits": "Configure individual circulation circuits"
+          "circulation_control": "Circulation control — global settings"
         },
         "description": "Choose what to configure. The heating demand model combines room demands into one percentage. Heat pump control translates that percentage into a thermostat setpoint. Room settings define the individual demands."
       },
@@ -48,22 +47,22 @@
       },
       "room_details": {
         "title": "Configure {area}",
-        "description": "Choose the thermostat and optional temperature sources from anywhere in Home Assistant. With neither air nor floor selected, CMS uses the thermostat current temperature. With explicit sources, CMS does not fall back if they fail. Entity key cannot be changed later. The target thermostat is the room climate entity whose desired temperature CMS reads to calculate demand; it is not the separate heat pump thermostat. CMS never writes to a room thermostat.\n\n**How room heating demand is calculated**\n\n1. CMS reads the desired temperature from the selected room thermostat.\n2. CMS calculates the effective room temperature from the available air and floor surface sensors. Each reading is corrected by its offset, multiplied by its weight, then the sum is divided by the sum of the contributing weights. A higher weight gives that sensor more influence.\n3. Temperature error = desired room temperature − effective room temperature.\n4. Heating demand = temperature error ÷ full demand error × 100%, limited to 0–100%. The effective temperature and error are rounded to 2 decimal places, and demand to 1 decimal place.\n\n**Example:** With air at 20°C and floor at 22°C, default weights (1.0 air, 1.1 floor) and zero offsets, the effective temperature is 21.05°C. If the desired temperature is 21.8°C, the error is 0.75°C. With the default full demand error of 1.5°C, the room requests 50% heating. At or above the desired temperature, demand is 0%; at or beyond the full demand error below it, demand is 100%.\n\n**Tune each room independently:** After saving, open its CMS room device under Devices & services. The Configuration number entities let you adjust Full Demand Error, Convector Air Weight/Offset and Floor Surface Weight/Offset (where those sources are configured). A smaller full demand error makes demand rise faster; a larger one makes it rise more gradually. An offset adds to or subtracts from the sensor reading; a weight of zero excludes that sensor. The defaults are 1.5°C full demand error, air weight 1.0, floor weight 1.1 and offsets 0°C.\n\nUnavailable or zero-weight configured sources are excluded. If none contribute, room demand is unavailable; CMS uses the room thermostat's current temperature only when neither air nor floor is configured. A missing desired temperature also makes demand unavailable. Water temperatures are diagnostic only. Room demand is calculated independently of room HVAC mode and of the selected global demand model.",
+        "description": "Choose the thermostat and optional temperature sources from anywhere in Home Assistant. With neither air nor floor selected, CMS uses the thermostat current temperature. With explicit sources, CMS does not fall back if they fail. Entity key cannot be changed later. The target thermostat is the room climate entity whose desired temperature CMS reads to calculate demand; it is not the separate heat pump thermostat. Select a water sensor to access optional cold water protection on the next screen.\n\n**How room heating demand is calculated**\n\n1. CMS reads the desired temperature from the selected room thermostat.\n2. CMS calculates the effective room temperature from the available air and floor surface sensors. Each reading is corrected by its offset, multiplied by its weight, then the sum is divided by the sum of the contributing weights. A higher weight gives that sensor more influence.\n3. Temperature error = desired room temperature − effective room temperature.\n4. Heating demand = temperature error ÷ full demand error × 100%, limited to 0–100%. The effective temperature and error are rounded to 2 decimal places, and demand to 1 decimal place.\n\n**Example:** With air at 20°C and floor at 22°C, default weights (1.0 air, 1.1 floor) and zero offsets, the effective temperature is 21.05°C. If the desired temperature is 21.8°C, the error is 0.75°C. With the default full demand error of 1.5°C, the room requests 50% heating. At or above the desired temperature, demand is 0%; at or beyond the full demand error below it, demand is 100%.\n\n**Tune each room independently:** After saving, open its CMS room device under Devices & services. The Configuration number entities let you adjust Full Demand Error, Convector Air Weight/Offset and Floor Surface Weight/Offset (where those sources are configured). A smaller full demand error makes demand rise faster; a larger one makes it rise more gradually. An offset adds to or subtracts from the sensor reading; a weight of zero excludes that sensor. The defaults are 1.5°C full demand error, air weight 1.0, floor weight 1.1 and offsets 0°C.\n\nUnavailable or zero-weight configured sources are excluded. If none contribute, room demand is unavailable; CMS uses the room thermostat's current temperature only when neither air nor floor is configured. A missing desired temperature also makes demand unavailable. Water temperatures do not enter demand calculations. Room demand is calculated independently of room HVAC mode and of the selected global demand model.",
         "data": {
           "name": "CMS room name",
           "key": "Stable room key (without cms_)",
           "climate": "Target thermostat",
           "air": "Air temperature sensor (optional)",
           "floor": "Floor surface temperature sensor (optional)",
-          "convector_water": "Convector water temperature (diagnostic, optional)",
-          "floor_mean_water": "Floor mean water temperature (diagnostic, optional)"
+          "convector_water": "Convector water temperature (optional)",
+          "floor_mean_water": "Floor mean water temperature (optional)"
         },
         "data_description": {
           "climate": "Select the existing room climate entity that provides the desired room temperature (temperature attribute). Do not choose the heat pump thermostat here.",
           "air": "Optional air temperature input to the effective room temperature. Adjust its weight (default 1.0) and offset (default 0°C) on the CMS room device.",
           "floor": "Optional floor surface temperature input to the effective room temperature. Adjust its weight (default 1.1) and offset (default 0°C) on the CMS room device.",
-          "convector_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand.",
-          "floor_mean_water": "Diagnostic only; this sensor does not affect effective room temperature or heating demand.",
+          "convector_water": "Available for diagnostics and optional room cold water protection.",
+          "floor_mean_water": "Available for diagnostics and optional room cold water protection.",
           "name": "Display name of this room in CMS.",
           "key": "Permanent identifier used for CMS entity IDs; cannot be changed after creation."
         }
@@ -118,14 +117,16 @@
       },
       "circulation_control": {
         "title": "Circulation control — global settings",
-        "description": "Configure Automatic pump control, Secondary circulation pumps, Defrost protection, DHW protection and Shared recovery. Then open Configure individual circulation circuits to set each pump's local temperature and thresholds. Existing installations retain shared temperature control until the first circuit is saved; legacy shared settings are hidden after migration. Verify independent primary flow and water volume before enabling Automatic pump control.",
+        "description": "CMS saves which pumps are running before defrost or domestic hot water production. When both clear, only those pumps resume. Room temperatures never stop pumps.",
         "data": {
           "enabled": "Automatic pump control",
-          "pumps": "Secondary circulation pumps"
+          "pumps": "Secondary circulation pumps",
+          "mode_sensor": "Heat pump operating mode"
         },
         "data_description": {
           "enabled": "Off: monitor only. On: CMS stops pumps when a protection applies and restores only pumps that were previously running. If turned off during suspension, the saved state is retained; resolve it manually or re-enable when safe.",
-          "pumps": "Select only secondary circulation pumps that can safely operate independently of the heat pump primary circuit. Disable competing pump automations."
+          "pumps": "Select only secondary circulation pumps that can safely operate independently of the heat pump primary circuit. Disable competing pump automations.",
+          "mode_sensor": "Choose the Ecodan Operating mode sensor. Heating monitors running pumps every 15 seconds and restores unexpected stops. Stop leaves pumps running. Hot Water suspends circulation. Unknown readings prevent automatic starts. Leave empty to disable heating monitoring."
         },
         "sections": {
           "defrost_protection": {
@@ -155,107 +156,21 @@
               "dhw_active": "Exact raw state during DHW production, e.g. on.",
               "dhw_inactive": "Exact raw state when DHW is not running, e.g. off."
             }
-          },
-          "water_source": {
-            "name": "Legacy shared water temperature",
-            "description": "Required when legacy shared Cold water protection is enabled.",
-            "data": {
-              "water_sensor": "Shared circuit water temperature sensor"
-            },
-            "data_description": {
-              "water_sensor": "Used for both stopping and restarting in legacy shared mode. It must reflect space-heating water even when secondary pumps are off. Verify the reading before enabling Cold water protection."
-            }
-          },
-          "cold_protection": {
-            "name": "Legacy shared cold water protection",
-            "description": "Stops pumps at Cold water stop temperature regardless of heating demand. Cold water restart temperature provides hysteresis.",
-            "data": {
-              "cold_enabled": "Enable cold water protection",
-              "cold_stop": "Cold water stop temperature",
-              "cold_resume": "Cold water restart temperature"
-            },
-            "data_description": {
-              "cold_enabled": "Independent last-resort protection, regardless of demand, compressor activity or why the water cooled. Off ignores both thresholds below.",
-              "cold_stop": "Example: at 26°C or colder, stop circulation immediately. This is not a calibrated crossover temperature.",
-              "cold_resume": "Example: after stopping at 26°C, remain blocked at 27–28°C; clear at 29°C or warmer. After a reload in this range, wait for the restart threshold. Other protections and the restart delay still apply."
-            }
-          },
-          "restart_policy": {
-            "name": "Legacy shared restart",
-            "description": "One common restart delay for all protections. An individual rule clearing never overrides another active rule.",
-            "data": {
-              "recovery_seconds": "Restart delay"
-            },
-            "data_description": {
-              "recovery_seconds": "Applies after any suspension, not before stopping. All configured protections must remain clear and known for this many seconds. Any active or unknown protection resets the timer. CMS restores only the saved running pumps; periodic checks may add a short delay."
-            }
-          },
-          "feed_recovery": {
-            "name": "Shared recovery",
-            "description": "Heat source feed temperature sensor measures available space-heating water for restarting suspended circuits. These settings apply in independent circuit mode.",
-            "data": {
-              "recovery_sensor": "Heat source feed temperature sensor",
-              "post_dhw_seconds": "Post-DHW delay"
-            },
-            "data_description": {
-              "recovery_sensor": "Select the heat pump water feed sensor or a representative buffer supply sensor. The reading must remain meaningful while the secondary pumps are off. Hot DHW water is not proof of available space-heating water; verify the DHW status entity and the actual feed-to-circuit temperature relationship.",
-              "post_dhw_seconds": "Time after DHW ends before restart can be considered. Also applies at startup if a DHW status entity is configured. Each circuit's Restart delay follows this period."
-            }
           }
         }
       },
-      "circulation_circuits": {
-        "title": "Configure individual circulation circuits",
-        "description": "Choose a secondary circulation pump. Manage Secondary circulation pumps under Circulation control — global settings. Saving the first circuit switches CMS to independent pump control; existing shared thresholds are copied as starting values. Verify each Circuit water temperature sensor and configure the Heat source feed temperature sensor first. Previously suspended pump states are retained.",
+      "room_water": {
+        "title": "Cold water protection — {room}",
+        "description": "Optional protection for this room only. A missing reading leaves the thermostat unchanged. Disabling protection releases a thermostat paused by CMS.",
         "data": {
-          "pump": "Circulation pump"
+          "water_protection": "Cold water protection",
+          "water_source": "Room water temperature",
+          "water_minimum": "Minimum water temperature"
         },
         "data_description": {
-          "pump": "Choose the secondary circulation pump whose local temperature and recovery settings you want to configure."
-        }
-      },
-      "circulation_circuit": {
-        "title": "Configure circulation circuit",
-        "description": "Pump: {pump}. The Circuit water temperature sensor determines when to stop. The shared Heat source feed temperature sensor determines when to restart. Defrost protection and DHW protection always take precedence. Only previously running pumps are restored.",
-        "data": {
-          "name": "Circuit name",
-          "water_sensor": "Circuit water temperature sensor"
-        },
-        "data_description": {
-          "name": "A descriptive name, e.g. L2 Underfloor Heating.",
-          "water_sensor": "Select the average supply water temperature for this circuit (e.g. the average of its room convector water sensors). Used for stopping the pump and verifying recovery, not for deciding when to attempt a restart."
-        },
-        "sections": {
-          "local_cold": {
-            "name": "Cold water protection",
-            "description": "Stops this pump at Cold water stop temperature regardless of heating demand or compressor operation. Continue circulating remaining useful heat above this temperature.",
-            "data": {
-              "cold_enabled": "Enable cold water protection",
-              "cold_stop": "Cold water stop temperature"
-            },
-            "data_description": {
-              "cold_enabled": "Off ignores Cold water stop temperature. On applies the threshold regardless of heating demand.",
-              "cold_stop": "Stop this pump at or below this temperature. Example: 26°C. Validate the threshold experimentally."
-            }
-          },
-          "local_recovery": {
-            "name": "Restart",
-            "description": "Use the Heat source feed temperature sensor to qualify restart; then use the Circuit water temperature sensor to verify recovery.",
-            "data": {
-              "restart_feed": "Restart feed temperature",
-              "feed_margin": "Feed-to-circuit temperature drop",
-              "recovery_seconds": "Restart delay",
-              "stabilization_seconds": "Stabilization time",
-              "retry_seconds": "Retry delay"
-            },
-            "data_description": {
-              "restart_feed": "Minimum heat source feed temperature for restart. All other restart conditions still apply. If the Heat source feed temperature sensor is configured, this applies to any CMS suspension.",
-              "feed_margin": "Expected temperature drop from heat source feed to circuit supply. With Cold water protection enabled, the feed must also reach at least Cold water stop temperature + Feed-to-circuit temperature drop.",
-              "recovery_seconds": "Continuous time for which all restart conditions must be satisfied before the pump starts.",
-              "stabilization_seconds": "After restart, allow water to circulate before checking the Circuit water temperature sensor. Defrost protection and DHW protection still take precedence. A cold or unavailable feed can end a temperature recovery trial early. If Cold water protection is disabled, local temperature stabilization is not required.",
-              "retry_seconds": "Minimum wait after a failed trial. Consecutive failures raise the minimum to 15 minutes after the second, 30 after the third and 60 thereafter. Longer configured waits apply. Restart delay follows this wait. Successful recovery resets the count for this pump."
-            }
-          }
+          "water_protection": "Pause a thermostat in Heat mode when water is cold. Only thermostats paused by CMS resume.",
+          "water_source": "Select a configured room sensor that can detect warming even with the floor valve closed.",
+          "water_minimum": "Pause at or below this temperature. Resume 1°C above it. At the default 27°C, heating resumes at 28°C."
         }
       }
     },
@@ -278,20 +193,13 @@
       "missing_thermostat": "Select the separate heat pump thermostat before enabling control.",
       "feedback_thermostat": "The separate heat pump thermostat cannot also be a CMS room target thermostat.",
       "invalid_pumps": "Select distinct secondary pump switches.",
-      "missing_circulation_configuration": "Select pumps and at least one blocker before enabling automatic control.",
+      "missing_circulation_configuration": "Select at least one circulation pump.",
       "invalid_circulation_states": "Active and inactive states must be distinct, known raw states.",
-      "missing_water_sensor": "Select a representative water temperature sensor for Cold water protection.",
-      "invalid_circulation_thresholds": "Check temperature thresholds and timing limits. A cold-water restart feed threshold must exceed the local stop temperature.",
       "invalid_circulation_source": "Select an existing original entity, not a CMS output.",
       "circulation_snapshot_pending": "The pump list cannot change while a saved suspension is pending. Resolve the suspension first.",
       "circulation_source_is_pump": "A circulation pump cannot also be a circulation blocker input.",
-      "invalid_circuits": "Each selected pump must have one circuit configuration.",
-      "invalid_circuit_name": "Enter a circuit name.",
-      "missing_circuit_temperature": "Cold water protection requires both a local circuit sensor and a shared heat-source recovery sensor. Configure the recovery sensor in global settings first.",
-      "circuit_entity_conflict": "An existing entity occupies a proposed circulation entity ID."
-    },
-    "abort": {
-      "no_circulation_pumps": "Configure at least one secondary circulation pump in global settings first."
+      "circuit_entity_conflict": "An existing entity occupies a proposed circulation entity ID.",
+      "shared_thermostat": "Use a dedicated thermostat for each protected room."
     }
   }
 }

@@ -30,6 +30,7 @@ class Runtime:
         self.control_unsubscribe = None
         self.control_task = None
         self.control_error = None
+        self.saved_targets = {}
         self.params = {}
         self.results = {}
         self.listeners = set()
@@ -149,7 +150,7 @@ class Runtime:
             else {}
         )
         unit = self.hass.config.units.temperature_unit
-        target = temperature(attrs.get("temperature"), unit)
+        target = temperature(self.saved_targets.get(room["climate"], attrs).get("temperature"), unit)
         fallback = temperature(attrs.get("current_temperature"), unit)
         raw = {
             role: self.read_sensor(room[role]) for role in ROLES if room.get(role)
