@@ -11,12 +11,18 @@ from .circuit_policy import circuit_settings, recovery_blockers, temperature_ena
 _LOGGER = logging.getLogger(__name__)
 
 
+# First failure respects the existing setting. Later failures impose longer minima.
+_RETRY_FLOORS = (0, 15 * 60, 30 * 60, 60 * 60)
+
+
 def new_record(restore, *, phase="suspended", deadline=0, retry_after=0):
     return {"restore": restore, "phase": phase, "deadline": deadline, "retry_after": retry_after}
 
 
 def valid_record(record):
     return (isinstance(record, dict) and isinstance(record.get("restore"), bool)
+            and type(record.get("failed_trials", 0)) is int
+            and 0 <= record.get("failed_trials", 0) <= len(_RETRY_FLOORS)
             and record.get("phase") in ("suspended", "starting", "stabilizing")
             and all(isinstance(record.get(k), (int, float)) and 0 <= record[k] < float("inf")
                     for k in ("deadline", "retry_after"))
@@ -161,13 +167,19 @@ class IndependentCirculationController(CirculationController):
 
     async def _stop_pump(self, pump, record, blocks, local, feed, *, failed=False):
         if record["phase"] != "suspended" or failed:
-            record = new_record(record["restore"],
-                                retry_after=time() + self.circuits[pump]["retry_seconds"]
-                                if failed else record["retry_after"])
+            record = record | {"phase": "suspended", "deadline": 0}
+            if failed:
+                failures = min(record.get("failed_trials", 0) + 1, len(_RETRY_FLOORS))
+                delay = max(self.circuits[pump]["retry_seconds"], _RETRY_FLOORS[failures - 1])
+                record.update(failed_trials=failures, retry_after=time() + delay)
             await self._persist(pump, record)
         self._clear_by_pump.pop(pump, None)
         confirmed = await self._switch(pump, "off")
         self._view(pump, blocks, "suspended" if confirmed else "stopping", local, feed)
+        if failed:
+            self.runtime.activity.publish(
+                f"{self.circuits[pump]['name']}: recovery failed (circuit {local}°C, "
+                f"feed {feed}°C). Waiting {delay} s before restart checks.")
         if confirmed:
             self.runtime.activity.publish(
                 f"{self.circuits[pump]['name']}: pump confirmed off",

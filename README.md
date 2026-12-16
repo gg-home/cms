@@ -158,7 +158,7 @@ Select a Circulation pump, then open Configure circulation circuit. Saving the f
 | Feed-to-circuit temperature drop | Expected difference between feed and local supply. Example 1°C; raises the applicable recovery temperature requirement. |
 | Restart delay | All restart conditions must remain satisfied for this period. Example 60 s. |
 | Stabilization time | Time after pump restart before evaluating local water temperature. Example 180 s; account for reporting intervals. |
-| Retry delay | Minimum wait after a failed recovery before another trial. Example 300 s. |
+| Retry delay | Minimum wait after a failed trial. Consecutive failures raise the minimum to 15 minutes after the second, 30 after the third and 60 thereafter. Longer configured waits apply. Restart delay follows this wait. Successful recovery resets the count for this pump. |
 
 **Example:** With Cold water stop temperature = 26°C, a running pump stops at or below 26°C if Cold water protection is enabled. It continues circulating above 26°C regardless of heating demand, including when the heat pump stops heating and useful heat remains in the buffer. Defrost protection and DHW protection take precedence.
 

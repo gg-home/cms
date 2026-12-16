@@ -550,6 +550,35 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             await restarted.async_reconcile()
         self.assertEqual(calls[-1], ("turn_on", pumps[0]))
 
+    async def test_repeated_cold_trials_back_off_per_pump_across_reload(self):
+        runtime, controller, pumps, calls = await self._independent_fixture()
+        pump = pumps[0]
+        self.states["sensor.floor_water_0"].state = "25"
+        clock = "cms_test.independent_circulation.time"
+        now = 1000
+        with patch(clock, return_value=now):
+            await controller.async_reconcile()
+            await controller.async_reconcile()
+        for delay in (60, 900, 1800, 3600, 3600):
+            now += 16
+            with patch(clock, return_value=now):
+                await controller.async_reconcile()
+            self.assertEqual(controller.records[pump]["retry_after"], now + delay)
+            controller = type(controller)(runtime)
+            await controller.async_load()
+            now += delay
+            with patch(clock, return_value=now - 1):
+                await controller.async_reconcile()
+            self.assertEqual(self.states[pump].state, "off")
+            with patch(clock, return_value=now):
+                await controller.async_reconcile()
+            self.assertEqual(self.states[pump].state, "on")
+            self.assertTrue(all(target == pump for _, target in calls))
+        self.states["sensor.floor_water_0"].state = "30"
+        with patch(clock, return_value=now + 16):
+            await controller.async_reconcile()
+        self.assertNotIn(pump, controller.records)
+
     async def test_independent_legacy_snapshot_migration_preserves_off_pump(self):
         runtime, controller, pumps, calls = await self._independent_fixture(legacy_snapshot=True)
         self.assertEqual(controller.snapshot, [pumps[0], pumps[2]])

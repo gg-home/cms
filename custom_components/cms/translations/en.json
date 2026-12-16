@@ -253,7 +253,7 @@
               "feed_margin": "Expected temperature drop from heat source feed to circuit supply. With Cold water protection enabled, the feed must also reach at least Cold water stop temperature + Feed-to-circuit temperature drop.",
               "recovery_seconds": "Continuous time for which all restart conditions must be satisfied before the pump starts.",
               "stabilization_seconds": "After restart, allow water to circulate before checking the Circuit water temperature sensor. Defrost protection and DHW protection still take precedence. A cold or unavailable feed can end a temperature recovery trial early. If Cold water protection is disabled, local temperature stabilization is not required.",
-              "retry_seconds": "Minimum wait after an unsuccessful recovery trial before another attempt. Prevents repeated rapid pump cycling."
+              "retry_seconds": "Minimum wait after a failed trial. Consecutive failures raise the minimum to 15 minutes after the second, 30 after the third and 60 thereafter. Longer configured waits apply. Restart delay follows this wait. Successful recovery resets the count for this pump."
             }
           }
         }
