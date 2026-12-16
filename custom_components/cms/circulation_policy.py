@@ -1,8 +1,5 @@
 """Pure circulation settings and blocker evaluation; no Home Assistant dependencies."""
-from .model import numeric
-from .circuit_policy import simplify_temperature_settings, validate_circuits
-
-BLOCKERS = ("defrost", "dhw", "cold_water")
+BLOCKERS = ("defrost", "dhw")
 STATE_SOURCE_DOMAINS = {
     "defrost": ("sensor", "binary_sensor"),
     "dhw": ("sensor", "binary_sensor", "switch"),
@@ -11,20 +8,19 @@ DEFAULTS = {
     "enabled": False, "pumps": [],
     "defrost_sensor": None, "defrost_active": "Defrost", "defrost_inactive": "Normal",
     "dhw_sensor": None, "dhw_active": "on", "dhw_inactive": "off",
-    "water_sensor": None, "cold_enabled": False, "cold_stop": 26.0, "cold_resume": 29.0,
-    "recovery_seconds": 30,
-    "recovery_sensor": None, "post_dhw_seconds": 120,
+    "mode_sensor": None,
 }
 
 
 def settings_from(options):
-    settings = simplify_temperature_settings(DEFAULTS | dict(options.get("circulation", {})))
-    circuits = settings.get("circuits")
-    if isinstance(circuits, dict):
-        settings["circuits"] = {
-            pump: simplify_temperature_settings(circuit) if isinstance(circuit, dict) else circuit
-            for pump, circuit in circuits.items()
-        }
+    raw = options.get("circulation", {})
+    settings = {key: raw.get(key, default) for key, default in DEFAULTS.items()}
+    # Preserve user-assigned circuit names, discard all old temperature rules.
+    names = raw.get("circuits", {})
+    settings["circuits"] = {
+        pump: {"name": names.get(pump, {}).get("name") or pump.split(".")[-1]}
+        for pump in settings["pumps"]
+    }
     return settings
 
 
@@ -34,11 +30,10 @@ def validate(settings):
         not isinstance(pump, str) or not pump.startswith("switch.") for pump in pumps
     ):
         return "invalid_pumps"
-    if settings["enabled"] and (not pumps or ("circuits" not in settings and not any((
-        settings["defrost_sensor"], settings["dhw_sensor"],
-        settings["cold_enabled"],
-    )))):
+    if settings["enabled"] and not pumps:
         return "missing_circulation_configuration"
+    if settings["mode_sensor"] and not settings["mode_sensor"].startswith("sensor."):
+        return "invalid_circulation_source"
     for key, domains in STATE_SOURCE_DOMAINS.items():
         source = settings[key + "_sensor"]
         if source:
@@ -50,18 +45,6 @@ def validate(settings):
             if (not active or not inactive or active == inactive
                     or any(v in ("unknown", "unavailable") for v in (active, inactive))):
                 return "invalid_circulation_states"
-    if "circuits" in settings:
-        return validate_circuits(settings)
-    if settings["cold_enabled"] and not settings["water_sensor"]:
-        return "missing_water_sensor"
-    stop, resume, delay = (
-        numeric(settings[k]) for k in ("cold_stop", "cold_resume", "recovery_seconds")
-    )
-    if any(v is None for v in (stop, resume, delay)):
-        return "invalid_circulation_thresholds"
-    if not (0 <= stop < resume <= 90
-            and 0 <= delay <= 600 and delay.is_integer()):
-        return "invalid_circulation_thresholds"
     return None
 
 
@@ -73,19 +56,6 @@ def state_blocker(configured, value, active, inactive):
     if value == inactive:
         return False
     return None
-
-
-def cold_blocker(enabled, water, stop, resume, previous):
-    if not enabled:
-        return False
-    if water is None:
-        return None
-    if water <= stop:
-        return True
-    if water >= resume:
-        return False
-    # In the deadband after startup, require a confirmed warm reading.
-    return True if previous is None else previous
 
 
 def permission(blockers):

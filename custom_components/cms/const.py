@@ -4,7 +4,6 @@ from .demand_models import MODELS
 DOMAIN = "cms"
 PLATFORMS = ["sensor", "number", "binary_sensor"]
 CIRCULATION_GLOBAL_KEYS = ("block_defrost", "block_dhw")
-CIRCULATION_LEGACY_KEYS = ("allowed", "block_cold_water")
 CIRCULATION_STATUS_ID = "cms_circulation_status"
 ACTIVITY_ID = "cms_activity"
 GLOBAL_ID = "cms_heating_demand"
@@ -16,10 +15,7 @@ def circuit_uid(pump):
 
 
 def circulation_keys(settings):
-    """Keep shared-controller binary sensors only in shared-controller mode."""
-    if "circuits" in settings:
-        return CIRCULATION_GLOBAL_KEYS
-    return CIRCULATION_GLOBAL_KEYS + CIRCULATION_LEGACY_KEYS
+    return CIRCULATION_GLOBAL_KEYS
 
 
 def circulation_entity_specs(settings):

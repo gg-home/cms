@@ -20,7 +20,7 @@ Fresh installation: copy the same integration folder, restart, add CMS once in S
 
 ## Control design
 
-Room target thermostats are read-only sources of desired room temperatures. The separate heat pump thermostat is an actuator/reference: its current temperature is read and an absolute target calculated from it. CMS does not use that thermostat's target-minus-current error to calculate room demand. The same entity cannot serve both roles. The integration does not control valves, relays, compressor, flow temperature, compensation curves or HVAC modes. The heat pump's own controller decides whether to run.
+Room thermostats supply targets and optionally support room cold water protection. The separate heat pump thermostat is an actuator/reference: its current temperature is read and an absolute target calculated from it. CMS does not use that thermostat's target-minus-current error to calculate room demand. The same entity cannot serve both roles. The integration does not control valves directly, compressor, flow temperature, compensation curves or heat pump HVAC mode. The heat pump's own controller decides whether to run.
 
 All three aggregation models run concurrently on valid individual room demands. MAX is the highest demand; Average is the arithmetic mean including zero-demand rooms; Hybrid = MAX × alpha + Average × (1 − alpha), where alpha = hybrid maximum weight / 100. Defaults: MAX selected, hybrid alpha = 0.7. Invalid/unavailable room demands are excluded from all models. With no valid room demands, all three and the active demand become unavailable. There is no room-size/capacity weighting or room demand smoothing in this release.
 
@@ -57,7 +57,7 @@ All demand sensors provide `room_demands`, `configured_room_count`, `available_r
 
 ## Room management and persistence
 
-Configure → Add room / Edit room / Remove room. Existing rooms created using an earlier importer are retained. Select any existing area and a room climate whose `temperature` attribute represents desired room temperature. Air and floor surface sensors are optional and may be from other areas. Neither selected → use the room climate's `current_temperature`. Configured sources all fail → no fallback. Water sensors are diagnostic only. Stable room keys cannot be changed. Room temperatures, offsets, weights, full demand errors and formulas are unchanged from 1.0.0. Room demand uses target minus weighted effective temperature, divided by full demand error and clamped to 0–100%. The original room demand calculation remains independent of its HVAC mode. The controller never writes to room climates.
+Configure → Add room / Edit room / Remove room. Existing rooms created using an earlier importer are retained. Select any existing area and a room climate whose `temperature` attribute represents desired room temperature. Air and floor surface sensors are optional and may be from other areas. Neither selected → use the room climate's `current_temperature`. Configured sources all fail → no fallback. Water sensors are excluded from demand and can optionally protect a room. Stable room keys cannot be changed. Room temperatures, offsets, weights, full demand errors and formulas are unchanged from 1.0.0. Room demand uses target minus weighted effective temperature, divided by full demand error and clamped to 0–100%. The original room demand calculation remains independent of its HVAC mode. Room climate control requires explicit opt-in.
 
 Hub settings live under `options.hub`, separate from `options.rooms`. All options-flow writes merge existing options; model changes preserve policy, policy changes preserve rooms, and room management preserves hub settings. The old parameter store is unchanged. Options changes reload only CMS, briefly making entities unavailable. Room tuning numbers still update without reload.
 
@@ -69,7 +69,7 @@ CMS computes each room independently before applying the selected global demand 
 2. **Temperature error:** desired room temperature (the room climate's `temperature` attribute) minus effective room temperature, rounded to two decimal places.
 3. **Heating demand:** `100 × temperature error / full demand error`, clamped to 0–100% and rounded to one decimal place.
 
-With neither air nor floor configured, the effective temperature comes from the room climate's `current_temperature`. With configured sources, only available readings with positive weights contribute; if none contribute, CMS does not fall back to the thermostat. A missing target or effective temperature makes room demand unavailable. Water sensors are diagnostic only.
+With neither air nor floor configured, the effective temperature comes from the room climate's `current_temperature`. With configured sources, only available readings with positive weights contribute; if none contribute, CMS does not fall back to the thermostat. A missing target or effective temperature makes room demand unavailable. Water sensors are excluded from demand and can optionally protect a room.
 
 After adding a room, open its CMS room device in Settings → Devices & services → CMS. Its Configuration number entities allow independent tuning (sensor-specific controls exist only for configured sources):
 
@@ -87,7 +87,7 @@ After adding a room, open its CMS room device in Settings → Devices & services
 - Desired temperature = 21.8°C; temperature error = 0.75°C.
 - Full demand error = 1.5°C; heating demand = 0.75 / 1.5 × 100 = **50%**.
 
-A room at or above its target produces 0% demand; a deficit of 1.5°C or more produces 100% with the default full demand error. Changing the global Maximum/Average/Hybrid model does not change any room's demand. Room HVAC mode does not gate this calculation, and CMS never writes to room thermostats.
+A room at or above its target produces 0% demand; a deficit of 1.5°C or more produces 100% with the default full demand error. Changing the global Maximum/Average/Hybrid model does not change any room's demand. Room HVAC mode does not gate this calculation during a room protection pause.
 
 ## Interactive room demand simulator
 
@@ -123,70 +123,18 @@ The archive is structured as a repository root. Commit the contents (not the ZIP
 
 ## Circulation control
 
-These are the exact labels used in the English CMS configuration. The names below are the reference for documentation and support; internal option keys are not user-facing labels.
+Select the secondary pumps, Defrost protection and DHW protection inputs in **Circulation control — global settings**. Select the Ecodan **Heat pump operating mode** sensor to enable heating monitoring. Automatic pump control must be enabled for switch commands.
 
-### Circulation control — global settings
+- **Heating** tracks pumps observed running. State changes and a 15-second check restore unexpected stops, including after reload. A pump that was off throughout stays off. Disable automatic control before maintenance.
+- **Stop** ends heating monitoring without stopping any pump. Cooling does not trigger heating monitoring.
+- **Hot Water** or an active DHW or defrost input saves the running pumps and suspends circulation. Only saved pumps resume once all blockers clear. Unknown inputs inhibit automatic starts.
+- Upgrades preserve circuit names and saved running pumps. Pump temperature rules, feed sensors, recovery timers and retry settings no longer apply. Select the mode sensor after upgrading. Check CMS activity and sensor.cms_circulation_status for decisions.
 
-| Configuration label | Meaning |
-|---|---|
-| Automatic pump control | Off monitors only; On permits CMS to stop and restore previously running pumps. |
-| Secondary circulation pumps | Select independently safe secondary pumps, never the primary pump. |
-| Defrost status sensor | Reports whether defrost is active. |
-| Defrost active state | Exact raw state that stops circulation (e.g. Defrost). |
-| Defrost inactive state | Exact raw state that clears Defrost protection (e.g. Normal). |
-| DHW status entity | Reports actual DHW production; a forced-request switch must be verified against actual production. |
-| DHW active state | Exact raw state that stops circulation (e.g. on). |
-| DHW inactive state | Exact raw state that clears DHW protection (e.g. off). |
-| Heat source feed temperature sensor | Shared temperature source for restart in independent circuit mode. |
-| Post-DHW delay | Wait after DHW clears before qualifying restart; also applies at startup when a DHW source is configured. Default 120 s. |
+## Room cold water protection
 
-Defrost protection and DHW protection apply to every configured pump. Shared recovery supplies the restart temperature in independent circuit mode. Verify actual DHW production, independent primary flow and accessible defrost water volume before enabling Automatic pump control. Disable competing pump automations and resolve any old automation snapshot before migration. CMS never controls the primary pump, room valves or PID gains. Start with Automatic pump control off.
+Add or edit a room. Select a convector or floor mean water sensor to reveal the next step. Prefer an always-flowing convector sensor that can measure recovery with the floor valve closed. Removing both sensors disables protection.
 
-### Configure individual circulation circuits
-
-Open the standalone [Circulation temperature calculator](tools/circulation-temperature-calculator.html) in a browser to explore **Cold water stop temperature** and **Restart feed temperature**. It includes the original single-sensor Cold water protection simulator (with retained hysteresis state) and an Independent circuit simulator with separate water/feed readings, defrost/DHW and a manually completed recovery trial. It illustrates the decision logic without simulating real timers or hardware and does not control Home Assistant.
-
-Select a Circulation pump, then open Configure circulation circuit. Saving the first circuit activates independent circuit control. Existing installations that do not opt in retain the previous shared behavior. Existing pumps, thresholds, sensors and protection flags are imported as editable starting values. Review every Circuit water temperature sensor and threshold before enabling control.
-
-| Configuration label | Meaning |
-|---|---|
-| Circuit name | Descriptive name for this pump. |
-| Circuit water temperature sensor | Local average supply water temperature for stop decisions and recovery verification. |
-| Enable cold water protection | Apply Cold water stop temperature independently of demand. |
-| Cold water stop temperature | Stop at or below this local temperature. Example 26°C. |
-| Restart feed temperature | Minimum heat source feed temperature before restart. Example 31°C. |
-| Feed-to-circuit temperature drop | Expected difference between feed and local supply. Example 1°C; raises the applicable recovery temperature requirement. |
-| Restart delay | All restart conditions must remain satisfied for this period. Example 60 s. |
-| Stabilization time | Time after pump restart before evaluating local water temperature. Example 180 s; account for reporting intervals. |
-| Retry delay | Minimum wait after a failed trial. Consecutive failures raise the minimum to 15 minutes after the second, 30 after the third and 60 thereafter. Longer configured waits apply. Restart delay follows this wait. Successful recovery resets the count for this pump. |
-
-**Example:** With Cold water stop temperature = 26°C, a running pump stops at or below 26°C if Cold water protection is enabled. It continues circulating above 26°C regardless of heating demand, including when the heat pump stops heating and useful heat remains in the buffer. Defrost protection and DHW protection take precedence.
-
-For a suspended pump, Restart feed temperature = 29°C is an example minimum, not a guarantee of restart. With Cold water protection enabled, feed must also reach Cold water stop temperature + Feed-to-circuit temperature drop. Defrost protection and DHW protection must be clear, Post-DHW delay must have passed, and the qualifying conditions must persist for Restart delay. Then the pump starts and Stabilization time allows local readings to respond. If recovery fails, the pump stops and observes Retry delay. Global protections override the trial. A cold or unavailable feed can end a temperature recovery trial early. With Cold water protection disabled, local temperature stabilization is not required.
-
-Defaults are examples, not calibrated; legacy configured values are imported. The Heat source feed temperature sensor is a proxy for available space-heating water. Verify its relationship to the Circuit water temperature sensor while pumps are off. A high DHW feed reading is not proof of available heating water. Post-DHW delay cannot independently verify hydraulic routing. Choose Stabilization time longer than water transport time and the sensor reporting interval; numeric readings do not prove freshness or flow.
-
-### Legacy shared control
-
-Until the first individual circuit is saved, existing installations retain the shared controller. The global form shows Legacy shared water temperature, Legacy shared cold water protection and Legacy shared restart. Shared circuit water temperature sensor must represent available space-heating water even when secondary pumps are stopped. Cold water stop temperature and Cold water restart temperature implement hysteresis (examples 26°C and 29°C). Restart delay applies to all pumps after every protection clears (default 30 s). The legacy sections are hidden after switching to independent circuit control.
-
-### Upgrade from 1.3.x
-
-Low demand protection and Low demand stop temperature are removed from circulation configuration. The heat pump thermostat demand model is unchanged. Existing Cold water stop temperature, restart thresholds, temperature sources, delays, pumps and saved suspensions are retained. For a configuration with only the former low-demand protection enabled, CMS enables Cold water protection using its already configured Cold water stop temperature (not the obsolete residual threshold). This makes that protection apply regardless of demand; review it in monitor mode before resuming automatic control. If both were disabled, Cold water protection stays disabled. Obsolete option values are ignored on load and removed from circulation options on the next configuration save. Existing entity IDs are retained.
-
-### Entity cleanup in 1.4.1
-
-`binary_sensor.cms_circulation_block_low_demand` is removed in every mode. In independent circuit mode, `binary_sensor.cms_circulation_allowed` and `binary_sensor.cms_circulation_block_cold_water` are also removed: use each circuit's permission and diagnostic attributes instead. System-wide diagnostics move to `sensor.cms_circulation_status`. CMS removes only obsolete entities owned by its own config entry on setup/reload. Room entities, pump selections, saved suspension records and control policies are unchanged. Review any external dashboard, template or automation references to the retired entities before upgrading. Existing recorder history is not explicitly purged by CMS.
-
-### Diagnostics and reliability
-
-- `binary_sensor.cms_circulation_block_defrost` and `binary_sensor.cms_circulation_block_dhw` expose global protection decisions.
-- `sensor.cms_circulation_status` (independent circuit mode) reports controller status, including active/unknown blockers, saved pump states, last error, shared feed temperature and circuit details. It is not a pump switch or a circulation permission.
-- Legacy shared-controller mode retains `binary_sensor.cms_circulation_allowed` and `binary_sensor.cms_circulation_block_cold_water` until independent circuits are configured.
-- `binary_sensor.cms_circulation_<switch_object_id>_allowed` exposes per-pump decisions, temperatures, suspension and retry status. Each circuit has its own logical device.
-- `sensor.cms_activity` reports significant changes and the most recent 30 messages in memory. Long-term CMS Activity entries use the Home Assistant Logbook and Recorder. Repeated identical outcomes are suppressed.
-
-Only one pump controller is active at a time. It saves running pump states before suspension, handles overlapping protections, and uses event-driven updates plus a 15-second reconciliation interval. Unknown inputs cannot authorize recovery. Previously off pumps are not automatically started. Existing group snapshots are decoded into individual durable suspension records when switching to independent control. New snapshots include recovery phases and retry deadlines; do not downgrade while a circuit is suspended. Disable control and resolve outstanding suspensions before removing or replacing managed switches. Manual OFF intent while already suspended cannot be inferred. Monitor mode does not write pump commands, even when a snapshot exists. Unloading never starts pumps. Snapshots survive normal restarts, not necessarily abrupt disk failure. Switch state acknowledgement is not proof of water flow. No native safety interlock is replaced. CMS does not request heat to clear a circulation protection.
+Protection defaults to off. When enabled, CMS pauses a thermostat in Heat mode at or below 27°C by default. It restores Heat and the saved target at 28°C (minimum plus 1°C). A thermostat already off stays off. An unavailable reading holds the current state. Pauses persist across restarts. Disabling protection or removing the room releases a CMS pause. Room demand continues using the saved target. No water reading controls a pump.
 
 ### Raw configuration labels after an update
 
