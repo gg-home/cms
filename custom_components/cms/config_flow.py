@@ -13,7 +13,7 @@ from .model import sensor_keys, parameter_keys
 from .control import MAX_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, settings_from, validate
 from .demand_models import MODELS
 from .circulation_policy import STATE_SOURCE_DOMAINS, settings_from as circulation_settings, validate as validate_circulation
-from .room_water import DEFAULT_MINIMUM, water_sources
+from .room_water import DEFAULT_MINIMUM, water_sources, water_controls
 
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 SOURCE_KEYS = ("air", "floor", "convector_water", "floor_mean_water")
@@ -36,6 +36,7 @@ def conflicts(hass, rooms, entry_id=None, circulation=None):
     expected = [("sensor", hub_uid(key)) for key in HUB_KEYS] + [("sensor", ACTIVITY_ID)]
     expected.extend(circulation_entity_specs(circulation or {}))
     for room in rooms:
+        expected.extend((domain, uid(room, key)) for domain, key in water_controls(room))
         expected.extend(("sensor", uid(room, key)) for key in sensor_keys(room))
         expected.extend(("number", uid(room, key)) for key in parameter_keys(room))
     return _entity_conflict(hass, expected, entry_id)

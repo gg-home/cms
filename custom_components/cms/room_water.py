@@ -1,6 +1,7 @@
 """Opt-in protection for individual heating thermostats."""
 import asyncio
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from .circulation import ScheduledController
@@ -14,18 +15,54 @@ def water_sources(room):
     return list(dict.fromkeys(room[key] for key in WATER_KEYS if room.get(key)))
 
 
+def water_controls(room):
+    sources = water_sources(room)
+    if sources:
+        yield "switch", "water_protection"
+        yield "number", "water_minimum"
+        if len(sources) > 1:
+            yield "select", "water_source"
+
+
 class RoomWaterController(ScheduledController):
     def __init__(self, runtime):
         super().__init__(runtime)
         self.store = Store(self.hass, 1, f"cms.{runtime.entry.entry_id}.room_water")
         self.saved = {}
-        self.rooms = {r["climate"]: r for r in runtime.rooms.values()
+        self.storage_error = False
+        self._refresh_rooms()
+
+    def _refresh_rooms(self):
+        self.rooms = {r["climate"]: r for r in self.runtime.rooms.values()
                       if r.get("water_protection") and r.get("water_source") in water_sources(r)}
+
+    def configure(self, room, key, value):
+        """Keep device controls and the options flow on the same saved settings."""
+        entry = self.runtime.entry
+        sources = water_sources(room)
+        if self.storage_error or not sources or room not in entry.options["rooms"]:
+            raise HomeAssistantError("Reload CMS and check the room water sensors.")
+        updated = {**room, key: value}
+        updated.setdefault("water_source", sources[0])
+        if updated["water_source"] not in sources:
+            raise HomeAssistantError("Select a configured room water sensor.")
+        if updated.get("water_protection") and any(
+            other["key"] != room["key"] and other["climate"] == room["climate"]
+            for other in entry.options["rooms"]
+        ):
+            raise HomeAssistantError("Cold water protection requires a dedicated room thermostat.")
+        rooms = [updated if r["key"] == room["key"] else r for r in entry.options["rooms"]]
+        self.hass.config_entries.async_update_entry(entry, options={**entry.options, "rooms": rooms})
+        room.update(updated)
+        self._refresh_rooms()
+        self.runtime.refresh()
+        self._schedule()
 
     async def async_load(self):
         try:
             self.saved = await self.store.async_load() or {}
         except Exception as err:
+            self.storage_error = True
             self.rooms.clear()
             self.runtime.activity.publish(f"Room protection disabled, storage unavailable: {err}")
             return
@@ -33,7 +70,13 @@ class RoomWaterController(ScheduledController):
         self.runtime.refresh()
 
     def _source_entities(self):
-        return set(self.rooms) | set(self.saved) | {r["water_source"] for r in self.rooms.values()}
+        # Device controls can enable protection or switch sources without a reload.
+        sources = set(self.saved)
+        for room in self.runtime.rooms.values():
+            if sensors := water_sources(room):
+                sources.update(sensors)
+                sources.add(room["climate"])
+        return sources
 
     async def _save(self, records):
         await self.store.async_save(records)

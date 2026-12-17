@@ -559,3 +559,42 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.states[pumps[0]].state = "on"
         await controller.async_reconcile()
         self.assertEqual(controller.snapshot, [pumps[0], pumps[2]])
+
+    async def test_device_water_controls_for_existing_room(self):
+        room = self.entry.options["rooms"][0]
+        controls = importlib.import_module("cms_test.room_water").water_controls
+        self.assertEqual(list(controls(room)), [])
+        room["floor_mean_water"] = "sensor.floor"
+        self.assertEqual(list(controls(room)), [("switch", "water_protection"),
+                                               ("number", "water_minimum")])
+        runtime, controller, calls = await self._water_fixture(False)
+        room = runtime.rooms["bed"]
+        self.assertIn(("select", "water_source"), list(controls(room)))
+        self.hass.config_entries = types.SimpleNamespace(
+            async_update_entry=lambda entry, options: setattr(entry, "options", options))
+        room.pop("water_source")
+        self.entry.options["rooms"][0].pop("water_source")
+        controller.configure(room, "water_minimum", 26.5)
+        controller.configure(room, "water_protection", True)
+        await controller.async_reconcile()
+        self.assertFalse(calls)
+        controller.configure(room, "water_source", "sensor.floor")
+        await controller.async_reconcile()
+        self.assertEqual(self.states["climate.bed"].state, "off")
+        restored = self.runtime_class(self.hass, self.entry)
+        self.assertEqual(restored.rooms["bed"], room)
+        self.assertEqual(room["water_minimum"], 26.5)
+        controller.configure(room, "water_protection", False)
+        await controller.async_reconcile()
+        self.assertEqual(self.states["climate.bed"].state, "heat")
+
+    async def test_water_controls_reject_shared_climate_and_unknown_source(self):
+        runtime, controller, calls = await self._water_fixture(False)
+        room = runtime.rooms["bed"]
+        self.entry.options["rooms"].append(dict(room, key="other"))
+        with self.assertRaises(ValueError):
+            controller.configure(room, "water_protection", True)
+        with self.assertRaises(ValueError):
+            controller.configure(room, "water_source", "sensor.other")
+        self.assertFalse(room["water_protection"])
+        self.assertFalse(calls)

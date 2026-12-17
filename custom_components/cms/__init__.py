@@ -6,7 +6,7 @@ from .model import sensor_keys, parameter_keys
 from .runtime import Runtime
 from .circulation import CirculationController
 from .circulation_policy import settings_from as circulation_settings
-from .room_water import RoomWaterController
+from .room_water import RoomWaterController, water_controls
 from .translation_cache import async_refresh_translations
 
 async def async_setup_entry(hass, entry):
@@ -28,6 +28,7 @@ async def async_setup_entry(hass, entry):
     expected = {hub_uid(key) for key in HUB_KEYS} | {ACTIVITY_ID}
     expected.update(unique_id for _, unique_id in circulation_entity_specs(runtime.circulation.settings))
     for room in runtime.rooms.values():
+        expected.update(uid(room, key) for _, key in water_controls(room))
         expected.update(uid(room, key) for key in sensor_keys(room) + parameter_keys(room))
     registry = er.async_get(hass)
     for item in er.async_entries_for_config_entry(registry, entry.entry_id):
