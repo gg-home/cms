@@ -3,10 +3,13 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory
 from .entity import CMSEntity
 from .model import PARAMETERS, parameter_keys
+from .water_entity import WaterSetting, controls
+from .room_water import DEFAULT_MINIMUM
 
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
     async_add_entities([CMSNumber(runtime, room, key) for room in runtime.rooms.values() for key in parameter_keys(room)])
+    async_add_entities(controls(entry, "number", WaterMinimum))
 
 class CMSNumber(CMSEntity, NumberEntity):
     _attr_mode = NumberMode.BOX
@@ -24,3 +27,20 @@ class CMSNumber(CMSEntity, NumberEntity):
 
     async def async_set_native_value(self, value):
         await self.runtime.async_set_parameter(self.room["key"], self.key, value)
+
+
+class WaterMinimum(WaterSetting, NumberEntity):
+    domain = "number"
+    label = "Minimum water temperature"
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 0
+    _attr_native_max_value = 60
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = "°C"
+
+    @property
+    def native_value(self):
+        return self.room.get(self.key, DEFAULT_MINIMUM)
+
+    async def async_set_native_value(self, value):
+        self.set_value(value)

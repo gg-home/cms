@@ -2,7 +2,7 @@
 from .demand_models import MODELS
 
 DOMAIN = "cms"
-PLATFORMS = ["sensor", "number", "binary_sensor"]
+PLATFORMS = ["sensor", "number", "binary_sensor", "switch", "select"]
 CIRCULATION_GLOBAL_KEYS = ("block_defrost", "block_dhw")
 CIRCULATION_STATUS_ID = "cms_circulation_status"
 ACTIVITY_ID = "cms_activity"

@@ -132,6 +132,8 @@ Select the secondary pumps, Defrost protection and DHW protection inputs in **Ci
 
 ## Room cold water protection
 
+Open **Settings → Devices & services → gg-cms → the room device → Configuration**. Rooms with a water sensor show **Cold water protection** and **Minimum water temperature**. With two distinct sensors, **Cold water protection sensor** selects which reading controls the thermostat. These settings are shared with Edit room. If the controls are missing, use **Configure → Edit room** to assign a water sensor first.
+
 Add or edit a room. Select a convector or floor mean water sensor to reveal the next step. Prefer an always-flowing convector sensor that can measure recovery with the floor valve closed. Removing both sensors disables protection.
 
 Protection defaults to off. When enabled, CMS pauses a thermostat in Heat mode at or below 27°C by default. It restores Heat and the saved target at 28°C (minimum plus 1°C). A thermostat already off stays off. An unavailable reading holds the current state. Pauses persist across restarts. Disabling protection or removing the room releases a CMS pause. Room demand continues using the saved target. No water reading controls a pump.
